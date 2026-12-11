@@ -88,6 +88,6 @@
     "yaml": "2.9.1"
   },
   "patchedDependencies": {
-    "modern-tar@0.8.6": "patches/modern-tar@0.8.6.patch"
+    "modern-tar@0.8.7": "patches/modern-tar@0.8.7.patch"
   }
 }
