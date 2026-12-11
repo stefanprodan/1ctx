@@ -285,15 +285,15 @@ that shell that shows a file on the chat page.
 ## Repositories
 
 - **A send's repositories come in its caps.** The runner looks them up
-  once before the first round (`docs/repos.md`) and hands every command
-  of the send the same list: name, the tree's folder, kept files,
+  once before the first round (`docs/repos.md`) and gives every command
+  the same list: name, the tree's folder, kept files,
   bytes and folders. The worker takes a folder only from the job, never
   from a command.
 - **Each is a read-only `OverlayFs` at `/repos/<name>`** over the
   command's `InMemoryFs`, through a `MountableFs`, `allowSymlinks` on,
   `maxFileReadSize` at `repoFileBytes`, so a larger file is listed and
-  reads as File too large. With no repository the worker mounts the
-  base alone.
+  reads as File too large; `ioBytes` covers `repoFileBytes`. With no
+  repository the worker mounts the base alone.
 - **`/repos` never reaches a commit.** `tree.ts` lists the base only.
   A write under `/repos` fails at the command with Read-only file
   system; one beside the mounts lands in the base and is discarded
@@ -306,10 +306,9 @@ that shell that shows a file on the chat page.
   covers a whole tree. `maxInputBytes`, counted across the whole
   command, is `INPUT_PASSES` (4) passes over everything mounted:
   `mountBytes` plus the repositories' bytes, so a few searches of
-  `/knowledge` and a repository fit. It is also a memory bound: some
-  commands (`paste`) hold their input without reserving it against
-  `maxLiveBytes`, the worker has no heap limit Bun enforces, and cheap
-  reads outrun the deadline. With a repository mounted it is above the
+  `/knowledge` and a repository fit. It also bounds memory: some
+  commands (`paste`) hold input unreserved against `maxLiveBytes`, Bun
+  enforces no worker heap limit, and cheap reads outrun the deadline. With a repository mounted it is above the
   live cap, which counts `mountBytes` alone.
 - **A cwd or an opened path may be under `/repos`.** The next command
   starts there while the repository is mounted, else at home with the
