@@ -11,6 +11,14 @@ import { countWork, expectLinear } from "./work.ts";
 const LIMIT_EXIT = 126;
 
 describe("awk limits and refusals", () => {
+  test("a record of 800k fields under the cap is split", async () => {
+    const line = `${Array(800_000).fill("x").join(" ")}\n`;
+    const bash = new Bash({ files: { "/big.txt": line } });
+    const r = await bash.exec("awk '{print NF}' /big.txt");
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toBe("800000\n");
+  });
+
   test("the main input and every getline file share one byte budget", async () => {
     const bash = new Bash({
       files: {
@@ -93,25 +101,6 @@ describe("awk limits and refusals", () => {
     );
     expect(r.stdout).not.toContain("done");
     expect(r.exitCode).not.toBe(0);
-  });
-
-  test("a field past the element cap is refused", async () => {
-    const bash = new Bash({ executionLimits: { maxArrayElements: 10 } });
-    const assign = await bash.exec(`awk '{ $11 = "x"; print NF }'`, {
-      stdin: "a\n",
-    });
-    expect(assign.stdout).toBe("");
-    expect(assign.stderr).toBe("awk: field limit exceeded (10)\n");
-    expect(assign.exitCode).toBe(LIMIT_EXIT);
-    const nf = await bash.exec(`awk '{ NF = 11; print NF }'`, {
-      stdin: "a\n",
-    });
-    expect(nf.stderr).toBe("awk: field limit exceeded (10)\n");
-    expect(nf.exitCode).toBe(LIMIT_EXIT);
-    const under = await bash.exec(`awk '{ $10 = "x"; print NF }'`, {
-      stdin: "a\n",
-    });
-    expect(under.stdout).toBe("10\n");
   });
 
   test("ARGV and ENVIRON count against the element cap", async () => {

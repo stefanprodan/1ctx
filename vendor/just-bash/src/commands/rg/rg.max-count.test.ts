@@ -330,8 +330,7 @@ describe("rg -m with context lines", () => {
 });
 
 describe("rg -m edge cases", () => {
-  // (1ctx search-engine) ripgrep's -m0 selects nothing and exits 1
-  it("should handle -m0 as selecting nothing", async () => {
+  it("should return no matches for an explicit -m0", async () => {
     const bash = new Bash({
       cwd: "/home/user",
       files: {
@@ -341,6 +340,7 @@ describe("rg -m edge cases", () => {
     const result = await bash.exec("rg -m0 a");
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toBe("");
+    expect(result.stderr).toBe("");
   });
 
   // (1ctx rg) ripgrep numbers lines only with -n when piped

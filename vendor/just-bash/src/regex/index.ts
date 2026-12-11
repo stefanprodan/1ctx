@@ -18,6 +18,7 @@
 export {
   ConstantRegex,
   createUserRegex,
+  DEFAULT_MAX_REGEX_PATTERN_LENGTH,
   // (1ctx regex-builtins)
   stepPastEmpty,
   type RegexLike,

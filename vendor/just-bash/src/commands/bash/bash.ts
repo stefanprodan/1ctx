@@ -246,22 +246,23 @@ async function executeScript(
     };
   }
 
-  // Build environment for the exec call
-  // Include exported environment from parent (for prefix assignments like "FOO=bar exec sh -c '...'")
-  // plus positional parameters
+  // The nested shell is a new process: its environment is the parent's
+  // exported variables (including prefix assignments like
+  // "FOO=bar sh -c '...'"), plus the positional parameters. The exec entry
+  // initializes the shell's own variables (IFS, OPTIND, ...) on top.
   // Use null-prototype object to prevent prototype pollution
-  const positionalEnv = mergeToNullPrototype(ctx.exportedEnv || {}, {
-    "0": scriptName,
-    "#": String(scriptArgs.length),
-    "@": scriptArgs.join(" "),
-    "*": scriptArgs.join(" "),
-  }) as Record<string, string>;
+  const positionalEnv = mergeToNullPrototype(
+    ctx.exportedEnv ?? Object.create(null),
+    {
+      "0": scriptName,
+      "#": String(scriptArgs.length),
+      "@": scriptArgs.join(" "),
+      "*": scriptArgs.join(" "),
+    },
+  ) as Record<string, string>;
   scriptArgs.forEach((arg, i) => {
     positionalEnv[String(i + 1)] = arg;
   });
-  // (1ctx exec-env) a new shell never takes IFS from its environment, as bash does
-  if ("IFS" in positionalEnv) positionalEnv.IFS = " \t\n";
-
   // (1ctx shell-options) blank the shebang line, keeping its newline, so
   // $LINENO and parse errors count lines as bash does
   let scriptToRun = script;
@@ -280,16 +281,14 @@ async function executeScript(
   const result = nestedExec
     ? await nestedExec(scriptToRun, {
         env: positionalEnv,
-        // (1ctx exec-env) a child shell sees the exported environment, not the first shell's
-        replaceEnv: true,
+        newShell: true,
         cwd: ctx.cwd,
         signal: ctx.signal,
         shellOptions, // (1ctx shell-options)
       })
     : await ctx.exec(scriptToRun, {
         env: positionalEnv,
-        // (1ctx exec-env) as above
-        replaceEnv: true,
+        newShell: true,
         cwd: ctx.cwd,
         stdin: latin1FromBytes(ctx.stdin),
         stdinKind: "bytes",

@@ -274,7 +274,8 @@ describe("the caps grow with the mount", () => {
       knowledgeProjectBytes: 1000,
       scratchBytes: 1000,
       uploadBytes: 1000,
-      knowledgeFileBytes: 1000,
+      // the string cap holds one file, so the search reads every one
+      knowledgeFileBytes: LARGE_BYTES,
     });
     const mount = (bytes: number): CommandCaps => ({
       ...caps,

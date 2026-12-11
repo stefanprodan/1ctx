@@ -27,6 +27,22 @@ describe("jq path expressions", () => {
     });
   }
 
+  test("index errors include jq's offending key", async () => {
+    const cases = [
+      ["1\n", "path(.a)", 'Cannot index number with string ("a")'],
+      ["1\n", ".a = 1", 'Cannot index number with string ("a")'],
+      ["{}\n", ".[0] = 1", "Cannot index object with number (0)"],
+      ['{"a":1}\n', "del(.a.b)", 'Cannot index number with string ("b")'],
+    ];
+    for (const [stdin, filter, error] of cases) {
+      const result = await new Bash().exec(`jq ${JSON.stringify(filter)}`, {
+        stdin,
+      });
+      expect(result.exitCode).toBe(5);
+      expect(result.stderr).toBe(`jq: error (at <stdin>): ${error}\n`);
+    }
+  });
+
   // a writer that copied the array for each element was quadratic
   test.serial("an update over a large array stays linear", async () => {
     const update = async (length: number) => {

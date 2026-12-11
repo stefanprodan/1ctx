@@ -105,18 +105,17 @@ describe("rg misc: with_filename", () => {
 
 // 6. with_heading
 describe("rg misc: with_heading", () => {
-  // (1ctx rg) one file has no heading, as ripgrep piped, unless -H
-  it("should show heading format", async () => {
+  it("should omit the heading for a single explicit file", async () => {
     const bash = new Bash({
       cwd: "/home/user",
       files: {
         "/home/user/sherlock": SHERLOCK,
       },
     });
-    const result = await bash.exec("rg --heading -H Sherlock sherlock");
+    const result = await bash.exec("rg --heading Sherlock sherlock");
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toBe(
-      "sherlock\nFor the Doctor Watsons of this world, as opposed to the Sherlock\nbe, to a very large extent, the result of luck. Sherlock Holmes\n",
+      "For the Doctor Watsons of this world, as opposed to the Sherlock\nbe, to a very large extent, the result of luck. Sherlock Holmes\n",
     );
   });
 });

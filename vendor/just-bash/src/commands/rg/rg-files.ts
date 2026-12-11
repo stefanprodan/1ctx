@@ -127,7 +127,16 @@ export async function collectFiles(
       named = true;
       const found: Haystack[] = [];
       const shown = implicit ? "" : path;
-      await walkDirectory(ctx, shown, fullPath, 0, filters, found, budget);
+      await walkDirectory(
+        ctx,
+        shown,
+        fullPath,
+        0,
+        filters,
+        found,
+        errors,
+        budget,
+      );
       for (const file of await sorted(ctx, found, filters.options)) push(file);
     }
   }
@@ -181,6 +190,7 @@ async function walkDirectory(
   depth: number,
   filters: Filters,
   files: Haystack[],
+  errors: string[],
   budget: FileTraversalBudget,
   activeDirectories = new Set<string>(),
 ): Promise<void> {
@@ -238,9 +248,9 @@ async function walkDirectory(
 
       let isFile: boolean;
       let isDirectory: boolean;
+      let isSymlink = false;
       const hasTypeInfo = entry.isFile !== undefined && "isDirectory" in entry;
       try {
-        let isSymlink: boolean;
         if (hasTypeInfo) {
           const dirent = entry as {
             isFile: boolean;
@@ -265,7 +275,12 @@ async function walkDirectory(
           isFile = stat.isFile;
           isDirectory = stat.isDirectory;
         }
-      } catch {
+      } catch (error) {
+        rethrowFatalExecutionError(error);
+        // (1ctx rg) a dangling link under -L is skipped, as upstream does
+        if (!isSymlink) {
+          errors.push(`rg: ${entryRelativePath}: Unable to access path`);
+        }
         continue;
       }
 
@@ -290,6 +305,7 @@ async function walkDirectory(
           depth + 1,
           filters,
           files,
+          errors,
           budget,
           activeDirectories,
         );
@@ -299,7 +315,9 @@ async function walkDirectory(
           try {
             const fileStat = await ctx.fs.stat(entryAbsolutePath);
             if (fileStat.size > options.maxFilesize) continue;
-          } catch {
+          } catch (error) {
+            rethrowFatalExecutionError(error);
+            errors.push(`rg: ${entryRelativePath}: Unable to access path`);
             continue;
           }
         }
@@ -314,7 +332,8 @@ async function walkDirectory(
     }
   } catch (error) {
     rethrowFatalExecutionError(error);
-    // Directory read failed - skip
+    const shown = relativePath || ".";
+    errors.push(`rg: ${shown}: Unable to read directory`);
   } finally {
     if (directoryIdentity !== undefined) {
       activeDirectories.delete(directoryIdentity);

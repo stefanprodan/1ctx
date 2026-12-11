@@ -651,15 +651,15 @@ function evaluateNode(
     }
 
     case "Index": {
-      const bases = ast.base ? evaluate(value, ast.base, ctx) : [value];
-      // the index reads the input of the whole term, `.a[.k]` the .k
-      // beside .a, as jq and mikefarah's yq do; upstream read .a.k
-      // (1ctx jq-index-input)
+      // jq evaluates the index against the input, not the base, and before
+      // the base; the base varies fastest
       const indices = evaluate(value, ast.index, ctx);
-      return boundedFlatMap(ctx, bases, (v) => {
-        return boundedFlatMap(ctx, indices, (idx) => {
-          // an index into a scalar: nothing in mikefarah's yq, jq's error
-          // (1ctx query-dialect)
+      if (indices.length === 0) return [];
+      const bases = ast.base ? evaluate(value, ast.base, ctx) : [value];
+      return boundedFlatMap(ctx, indices, (idx) =>
+        boundedFlatMap(ctx, bases, (v) => {
+          // An index into a scalar is empty in mikefarah's yq and an error
+          // in jq. (1ctx query-dialect)
           if (v !== null && typeof v !== "object") {
             if (ctx.dialect === "yq") return [];
             throw new Error(
@@ -685,8 +685,8 @@ function evaluateNode(
             return [obj[idx]];
           }
           return [null];
-        });
-      });
+        }),
+      );
     }
 
     case "Slice": {

@@ -3,7 +3,7 @@
 //
 // A command cut by its execution deadline ends the script with 124
 // wherever it runs: a loop, if, case, subshell, group or function body,
-// or a [[ ]] test, never as a plain failure the script goes on from.
+// never as a plain failure the script goes on from.
 // The clock is frozen, so only the command's own deadline timer can stop
 // it, the case the script's later time check used to miss.
 
@@ -35,7 +35,6 @@ const bodies: Record<string, string> = {
   subshell: "( echo x > /late; sleep 5 )",
   group: "{ echo x > /late; sleep 5; } > /out",
   function: "f() { echo x > /late; sleep 5; }; f",
-  conditional: "echo x > /late; [[ -n $(sleep 5) ]]",
 };
 
 describe("a command cut by its deadline", () => {

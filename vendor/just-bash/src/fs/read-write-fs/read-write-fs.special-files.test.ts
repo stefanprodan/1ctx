@@ -57,10 +57,13 @@ describe.skipIf(process.platform === "win32")(
       );
     });
 
-    it("rejects FIFO content writes without blocking later mutations", async () => {
+    it("rejects FIFO content reads and writes without blocking later mutations", async () => {
       const fifo = path.join(root, "events.fifo");
       execFileSync("mkfifo", [fifo]);
 
+      await expect(rwfs.readFile("/events.fifo")).rejects.toThrow(
+        "cannot read special file",
+      );
       await expect(rwfs.writeFile("/events.fifo", "data")).rejects.toThrow(
         "cannot write special file",
       );
@@ -126,26 +129,49 @@ describe.skipIf(process.platform === "win32")(
     });
 
     // (1ctx suite-platform) Bun's realpath on macOS cannot open a socket
-    it.skipIf(process.platform === "darwin")("preserves a Unix socket during chmod and utimes", async () => {
-      const socketPath = path.join(root, "service.sock");
-      const changed = new Date("2020-08-01T00:00:00.000Z");
-      const server = net.createServer();
-      await new Promise<void>((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(socketPath, resolve);
-      });
+    it.skipIf(process.platform === "darwin")(
+      "preserves a Unix socket during chmod and utimes and rejects reads without blocking",
+      async () => {
+        const socketPath = path.join(root, "service.sock");
+        const changed = new Date("2020-08-01T00:00:00.000Z");
+        const server = net.createServer();
+        await new Promise<void>((resolve, reject) => {
+          server.once("error", reject);
+          server.listen(socketPath, resolve);
+        });
 
-      try {
-        await rwfs.chmod("/service.sock", 0o600);
-        await rwfs.utimes("/service.sock", changed, changed);
+        try {
+          await expect(rwfs.readFile("/service.sock")).rejects.toThrow(
+            "cannot read special file",
+          );
+          await rwfs.chmod("/service.sock", 0o600);
+          await rwfs.utimes("/service.sock", changed, changed);
 
-        const stat = fs.lstatSync(socketPath);
-        expect(stat.isSocket()).toBe(true);
-        expect(stat.mode & 0o777).toBe(0o600);
-        expect(stat.mtimeMs).toBe(changed.getTime());
-      } finally {
-        await new Promise<void>((resolve) => server.close(() => resolve()));
-      }
+          const stat = fs.lstatSync(socketPath);
+          expect(stat.isSocket()).toBe(true);
+          expect(stat.mode & 0o777).toBe(0o600);
+          expect(stat.mtimeMs).toBe(changed.getTime());
+        } finally {
+          await new Promise<void>((resolve) =>
+            server.close(() => resolve()),
+          );
+        }
+      },
+    );
+
+    it("rejects reading a FIFO through an allowed symlink without blocking later mutations", async () => {
+      const fifo = path.join(root, "events.fifo");
+      execFileSync("mkfifo", [fifo]);
+      fs.symlinkSync("events.fifo", path.join(root, "fifo-link"));
+      const symlinkFs = new ReadWriteFs({ root, allowSymlinks: true });
+
+      await expect(symlinkFs.readFile("/fifo-link")).rejects.toThrow(
+        "cannot read special file",
+      );
+      await symlinkFs.writeFile("/after-symlink-fifo.txt", "ok");
+      expect(
+        fs.readFileSync(path.join(root, "after-symlink-fifo.txt"), "utf8"),
+      ).toBe("ok");
     });
   },
 );

@@ -14,7 +14,7 @@ import type {
   RuntimeCommand,
   RuntimeCommandContext,
 } from "../../types.js";
-import { hasHelpFlag, showHelp } from "../help.js";
+import { showHelp } from "../help.js";
 import { parseArgs } from "./rg-parser.js";
 import { executeSearch } from "./rg-search.js";
 
@@ -54,7 +54,8 @@ EXAMPLES:
     "    --files-without-match print file names without matches",
     "    --files             list files that would be searched",
     "-o, --only-matching     print only matching parts",
-    "-m, --max-count NUM     stop after NUM matches per file",
+    "-m, --max-count NUM     limit matching lines per file (0: no matches)",
+    "    --color WHEN        never, auto, always, ansi (plain text output only)",
     "-q, --quiet             suppress output, exit 0 on match",
     "    --stats             print search statistics",
     "-n, --line-number       print line numbers",
@@ -89,6 +90,7 @@ EXAMPLES:
     "-p, --pretty            --heading and --line-number",
     "    --heading           show file path above matches",
     "    --no-heading        show file path on each line",
+    "    --                  end options; remaining arguments are pattern and paths",
     "    --passthru          print all lines (non-matches use - separator)",
     "    --include-zero      include files with 0 matches in count output",
     "    --type-list         list all available file types",
@@ -103,15 +105,15 @@ export const rgCommand: RuntimeCommand = {
     args: string[],
     ctx: RuntimeCommandContext,
   ): Promise<ExecResult> {
-    // (1ctx rg) -h is ripgrep's short help
-    if (hasHelpFlag(args) || args.includes("-h")) {
-      return showHelp(rgHelp);
-    }
-
     const parseResult = parseArgs(args);
     if (!parseResult.success) {
       return parseResult.error;
     }
+
+    if (parseResult.options.help) {
+      return showHelp(rgHelp);
+    }
+
     // (1ctx rg) ripgrep's version: -V its line, --version with the features
     const { version } = parseResult.options;
     if (version !== null) {

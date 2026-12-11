@@ -81,6 +81,8 @@ export interface SearchOptions {
    * limit, 0 selects nothing
    */
   maxCount?: number;
+  /** Classify matches in trailing context after maxCount; false for grep. */
+  matchBeyondMaxCount?: boolean;
   /** Separator between context groups (default: --); (1ctx search-engine) null for none */
   contextSeparator?: string | null;
   /**
@@ -394,7 +396,9 @@ export function searchContent(
     onlyMatching = false,
     beforeContext = 0,
     afterContext = 0,
+    countOnlyMatching = false,
     maxCount,
+    matchBeyondMaxCount = countOnlyMatching,
     contextSeparator = "--",
     groupSeparators = beforeContext > 0 || afterContext > 0,
     separateFirstGroup = false,
@@ -415,7 +419,6 @@ export function searchContent(
     printEmptyMatches = false,
     invertedLines = false,
     contextWithOnlyMatching = false,
-    countOnlyMatching = false,
     nameSeparator,
     fieldSeparators,
     initialTab = false,
@@ -724,10 +727,11 @@ export function searchContent(
   };
   for (let i = 0; i < lastIdx; i++) {
     if (matchCount >= limit) {
-      // after the last selected line, its after-context is printed as is
+      // After the last counted line, rg still labels a matching trailing line
+      // as a match. GNU grep leaves every trailing line as context.
       if (pendingAfter <= 0) break;
-      chargeWork();
-      printContext(i);
+      if (matchBeyondMaxCount && isSelected(i)) printSelected(i);
+      else printContext(i);
       lastPrinted = i;
       pendingAfter--;
       continue;

@@ -7,6 +7,7 @@ import { fsErrorCode } from "../../fs/error-words.js";
 import { BoundedStringBuilder } from "../../bounded-builder.js";
 import { latin1FromBytes, utf8ByteLength } from "../../encoding.js";
 import type { ResourceLease } from "../../execution-scope.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import type { UserRegex } from "../../regex/index.js";
 import type { ExecResult, RuntimeCommandContext } from "../../types.js";
 import { GnuPatternError } from "../search-engine/gnu-regex.js";
@@ -126,6 +127,7 @@ export async function executeSearch(
         determineIgnoreCase(options, patterns),
       );
     } catch (error) {
+      rethrowFatalExecutionError(error);
       // (1ctx rg) -P's refusals name what RE2 cannot run
       if (error instanceof GnuPatternError) return refused(error.message);
       return refused(`invalid regex: ${patterns.join(", ")}`);
@@ -134,13 +136,15 @@ export async function executeSearch(
     for (const lease of leases) lease.release();
   }
 
-  // (1ctx rg) stdin when no path is given and something was piped, else the
-  // directory; `-` is stdin among the paths
+  // Empty direct stdin still suppresses the implicit directory search.
+  // Character devices and a closed descriptor are unavailable, as ripgrep
+  // treats them.
   const implicit = inputPaths.length === 0;
   const collected: Collected =
     implicit &&
     !options.patternFiles.includes("-") &&
-    latin1FromBytes(ctx.stdin).length > 0
+    (ctx.stdinProvided || latin1FromBytes(ctx.stdin).length > 0) &&
+    !ctx.stdinUnavailable
       ? {
           files: [{ path: STDIN_NAME, stdin: true, given: true }],
           named: false,
@@ -309,8 +313,18 @@ async function searchFiles(
             options,
           );
     } catch (error) {
-      if (fsErrorCode(error) !== "EFBIG") throw error;
-      readErrors.push(`rg: ${file}: File too large (os error 27)`);
+      rethrowFatalExecutionError(error);
+      // a file past the string cap cannot be decoded, the same refusal
+      if (
+        fsErrorCode(error) === "EFBIG" ||
+        (error instanceof RangeError &&
+          // (1ctx readonly-errors) decoded text beyond the string cap is EFBIG
+          error.message.includes("byte conversion limit exceeded"))
+      ) {
+        readErrors.push(`rg: ${file}: File too large (os error 27)`);
+      } else {
+        readErrors.push(`rg: ${file}: Unable to read file`);
+      }
       return null;
     }
     if (!fileData) return null;
