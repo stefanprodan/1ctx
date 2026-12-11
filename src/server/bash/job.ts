@@ -128,6 +128,8 @@ export function mountJob(
     4 * caps.resultCut,
     storage.scratchBytes,
     storage.knowledgeFileBytes,
+    // a repository file under its own cap reads whole, as text too
+    repos?.fileBytes ?? 0,
     ...uploads.entries.map((file) => file.bytes),
     // the reads the path line teaches (yq, then rg, then sed) add up
     ...kept.map((entry) => 4 * entry.bytes),
