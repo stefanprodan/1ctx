@@ -1881,6 +1881,20 @@ Before:
 
 ## Search engine (grep and rg)
 
+### fixed-list-cap: fixed-string lists have a 256 KiB regex cap
+Files: `src/commands/search-engine/regex.ts`,
+  `src/commands/rg/rg-patterns.ts`
+Upstream: not reported
+Tests: `test/vendor/just-bash/fixed-list-cap.test.ts`
+
+Now: grep and rg pass a 256 KiB pattern limit to the shared regex
+compiler for fixed-string lists. Regex patterns keep upstream's 16 KiB
+limit and every over-limit error keeps its fatality.
+
+Before: upstream 3.6.3's 16 KiB limit also covered fixed-string lists,
+so about 1,000 twelve-character ids under `-F` ended the script where
+GNU grep and ripgrep kept searching.
+
 ### search-engine: the matcher grep and rg share, as each tool answers
 Files: `src/commands/search-engine/matcher.ts`,
   `src/commands/rg/rg-search.ts`, upstream's rg tests,

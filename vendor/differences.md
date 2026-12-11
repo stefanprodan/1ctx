@@ -49,13 +49,20 @@ define.
 
 ## The regex pattern cap
 
-Upstream 3.6.3 caps a compiled regex at 16 KiB (`MAX_REGEX_PATTERN_LENGTH`
-in `src/regex/user-regex.ts`); the GNU tools, ripgrep and bash have no
-such cap. A pattern past it is an execution limit: in grep, rg
-(an ignore-file line included), `[[ =~ ]]`, `expr` and `find -regex` it
-ends the whole script with exit 126; in sed, awk and jq it fails the
-command alone. A `-F` list counts as one pattern, its lines joined, so
-`grep -vFf ids f` with a few thousand short ids is past the cap.
+Every compiled regex except a fixed-string list is capped at 16 KiB;
+fixed-string lists assembled by grep and rg get 256 KiB. The GNU tools,
+ripgrep and bash have no such cap. Past either cap, the execution limit
+ends the whole script with exit 126 in grep, rg (an ignore-file line
+included), `[[ =~ ]]`, `expr` and `find -regex`; sed, awk and jq fail
+the command alone. The script-ending exit 126 also discards its writes
+to `/knowledge` and `/tmp`, as `docs/bash.md`, "The writable trees,"
+specifies.
+
+In practice, about 1,000 twelve-character ids reach 16 KiB in a
+`grep -f` list without `-F` or an `-E` alternation. With `-F` about
+15,000 reach the 256 KiB cap in grep and about 20,000 in rg, where a
+long list is also slower: rg runs it as one regex, without grep's
+literal shortcut.
 
 ## Where our jq still differs from jq
 
