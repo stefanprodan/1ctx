@@ -1,5 +1,6 @@
 // Matcher functions for find command
 
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 // (1ctx find-path) the shared command glob does not interpret escapes
 import { patternToRegex } from "../../interpreter/expansion/pattern.js";
 import { createUserRegex } from "../../regex/index.js";
@@ -138,7 +139,8 @@ export function evaluateExpressionWithPrune(
           pruned: false,
           printed: false,
         };
-      } catch {
+      } catch (error) {
+        rethrowFatalExecutionError(error);
         return { matches: false, pruned: false, printed: false };
       }
     }
@@ -549,7 +551,8 @@ export function evaluateSimpleExpression(
           pruned: false,
           printed: false,
         };
-      } catch {
+      } catch (error) {
+        rethrowFatalExecutionError(error);
         return { matches: false, pruned: false, printed: false };
       }
     }

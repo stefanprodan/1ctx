@@ -6,7 +6,11 @@
 
 import { ExecutionLimitError } from "../../../interpreter/errors.js";
 import type { AwkRuntimeContext } from "./context.js";
-import { setFieldSeparator } from "./fields.js";
+import {
+  ensureFieldCount,
+  rebuildLine,
+  setFieldSeparator,
+} from "./fields.js";
 import { toStr, toNumber } from "./type-coercion.js";
 import type { AwkValue } from "./types.js";
 
@@ -108,21 +112,16 @@ export function setVariable(
       return;
     case "NF": {
       const newNF = Math.floor(toNumber(value));
-      // (1ctx awk) fields are bounded like array elements
-      if (newNF > ctx.maxArrayElements) {
-        throw new ExecutionLimitError(
-          `field limit exceeded (${ctx.maxArrayElements})`,
-          "array_elements",
-        );
-      }
-      if (newNF < ctx.NF) {
+      if (!Number.isFinite(newNF)) {
+        ensureFieldCount(ctx, newNF);
+      } else if (newNF < 0) {
+        throw new Error("NF set to negative value");
+      } else if (newNF < ctx.NF) {
         ctx.fields = ctx.fields.slice(0, newNF);
-        ctx.line = ctx.fields.join(ctx.OFS);
+        rebuildLine(ctx);
       } else if (newNF > ctx.NF) {
-        while (ctx.fields.length < newNF) {
-          ctx.fields.push("");
-        }
-        ctx.line = ctx.fields.join(ctx.OFS);
+        ensureFieldCount(ctx, newNF);
+        rebuildLine(ctx);
       }
       ctx.NF = newNF;
       return;

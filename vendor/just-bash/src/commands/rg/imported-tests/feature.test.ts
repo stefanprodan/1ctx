@@ -385,8 +385,7 @@ describe("rg feature: issue #159 - max count", () => {
     expect(result.stdout).toBe("foo:1:test\n");
   });
 
-  // (1ctx search-engine) ripgrep 15's -m0 selects nothing and exits 1
-  it("should treat -m0 as selecting nothing", async () => {
+  it("should treat -m0 as no matches", async () => {
     const bash = new Bash({
       cwd: "/home/user",
       files: {

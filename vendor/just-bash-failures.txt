@@ -110,6 +110,11 @@
 (fail) find over an unreadable directory > reports every unreadable directory in traversal order
 (fail) find predicates > -newer FILE > should return nothing when reference file does not exist
 (fail) jq > JSON stream parsing (concatenated JSON) > should handle concatenated pretty-printed JSON objects with -s
+(fail) jq X[expr] evaluates expr against the input > try path(.a[.b]) catch . on {"a":5,"b":"x"}
+(fail) jq X[expr] evaluates expr against the input > try path(.a[.b]) catch . on {"a":[],"b":"x"}
+(fail) jq X[expr] evaluates expr against the input > try path(.a[.b]) catch . on {"a":{},"b":0}
+(fail) jq X[expr] evaluates expr against the input > try path(.settings.options[.key]) catch . on {"settings":[],"key":"theme"}
+(fail) jq X[expr] evaluates expr against the input > try pick(.a[.b]) catch . on {"a":5,"b":"x"}
 (fail) jq operators > type conversion > should parse a number with surrounding whitespace
 (fail) jq operators > type conversion > should reject tonumber on whitespace-only input " "
 (fail) jq operators > type conversion > should reject tonumber on whitespace-only input "\t\n"
@@ -152,6 +157,29 @@
 (fail) query date builtin validation > rejects non-finite timestamps before todate
 (fail) query date builtin validation > rejects timestamps outside the Date range
 (fail) query date builtin validation > rejects unsupported strptime formats instead of fallback parsing
+(fail) rg searches stdin when no paths are given > does not treat wrapper-created empty stdin as direct input
+(fail) rg searches stdin when no paths are given > ignores an empty here-doc on a non-stdin descriptor
+(fail) rg searches stdin when no paths are given > ignores an empty input redirection on a non-stdin descriptor
+(fail) rg searches stdin when no paths are given > keeps the documented empty persistent stdin limitation
+(fail) rg searches stdin when no paths are given > preserves inherited stdin through an fd-0 self-duplication
+(fail) rg searches stdin when no paths are given > preserves stdin classification across descriptor lifetimes: exec 3< /dev/null; (exec 3< /empty.txt); rg target <&3
+(fail) rg searches stdin when no paths are given > preserves stdin classification across descriptor lifetimes: exec 3< /dev/null; : 3< /empty.txt; rg target <&3
+(fail) rg searches stdin when no paths are given > preserves stdin classification across descriptor lifetimes: exec 3< /dev/null; read -u 3 x; rg target <&3
+(fail) rg searches stdin when no paths are given > preserves stdin classification across descriptor lifetimes: rg target <> /dev/zero
+(fail) rg searches stdin when no paths are given > searches cwd for unavailable stdin: builtin command rg target < /dev/null
+(fail) rg searches stdin when no paths are given > searches cwd for unavailable stdin: command rg target < /dev/null
+(fail) rg searches stdin when no paths are given > searches cwd for unavailable stdin: exec 0<&-; rg target
+(fail) rg searches stdin when no paths are given > searches cwd for unavailable stdin: exec 3< /dev/null; rg target <&3
+(fail) rg searches stdin when no paths are given > searches cwd for unavailable stdin: exec rg target < /dev/null
+(fail) rg searches stdin when no paths are given > searches cwd for unavailable stdin: printf '' | builtin command rg target <&-
+(fail) rg searches stdin when no paths are given > searches cwd for unavailable stdin: printf '' | rg target < /dev/null
+(fail) rg searches stdin when no paths are given > searches cwd for unavailable stdin: rg target 3< /dev/null <&3
+(fail) rg searches stdin when no paths are given > searches cwd for unavailable stdin: rg target < /dev/null
+(fail) rg searches stdin when no paths are given > searches cwd for unavailable stdin: rg target < /dev/random
+(fail) rg searches stdin when no paths are given > searches cwd for unavailable stdin: rg target < /dev/urandom
+(fail) rg searches stdin when no paths are given > searches cwd for unavailable stdin: rg target < /dev/zero
+(fail) rg searches stdin when no paths are given > searches cwd for unavailable stdin: rg target <&-
+(fail) rg searches stdin when no paths are given > searches stdin, not a file opened on a non-stdin descriptor
 (fail) runtime error-forwarding leak probes > python3 script-open directory error does not expose host/internal markers
 (fail) runtime error-forwarding leak probes > sqlite3 open-directory error does not expose host/internal markers
 (fail) split > destructive-write preflight > does not truncate a real-backed input through a additional suffix hard-link alias

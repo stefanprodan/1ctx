@@ -18,6 +18,7 @@ import { DEFAULT_AWK_STRING_LIMIT, formatPrintf } from "./format.js";
 import type { AwkRuntimeContext } from "./interpreter/context.js";
 import {
   compileSeparator,
+  ensureFieldCount,
   type FieldSeparator,
   splitText,
 } from "./interpreter/fields.js";
@@ -176,7 +177,7 @@ function changes(
 ): boolean {
   if (replacements > 0) return true;
   if (target.kind === "field" && target.index > ctx.NF) {
-    while (ctx.fields.length < target.index) ctx.fields.push("");
+    ensureFieldCount(ctx, target.index);
     ctx.NF = ctx.fields.length;
   }
   return false;

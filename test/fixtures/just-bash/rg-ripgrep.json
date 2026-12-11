@@ -4808,9 +4808,9 @@
       "stdout": "\u001b[0m\u001b[1m\u001b[31mfoo\u001b[0m one\n\u001b[0m\u001b[1m\u001b[31mfoo\u001b[0m two\n\u001b[0m\u001b[1m\u001b[31mfoo\u001b[0md court\n\u001b[0m\u001b[1m\u001b[31mfoo\u001b[0mbar\n",
       "exit": 0,
       "accept": {
-        "stdout": "",
-        "exit": 2,
-        "reason": "--color=always is refused: a model never wants escapes in its output"
+        "stdout": "foo one\nfoo two\nfood court\nfoobar\n",
+        "exit": 0,
+        "reason": "--color=always prints no colour: a model never wants escapes in its output"
       }
     },
     {

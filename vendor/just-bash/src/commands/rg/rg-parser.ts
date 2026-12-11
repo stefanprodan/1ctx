@@ -70,7 +70,7 @@ const text = (set: (o: RgOptions, v: string) => void): Spec => ({
 });
 
 function number(value: string): number | null {
-  if (!/^\d+$/.test(value)) return null;
+  if (!/^\+?\d+$/.test(value)) return null;
   const n = Number(value);
   return Number.isSafeInteger(n) ? n : null;
 }
@@ -230,6 +230,7 @@ const SPECS: Record<string, Spec> = {
     o.sortReverse = false;
   }),
   "type-list": flag((o) => (o.typeList = true)),
+  help: flag((o) => (o.help = true)),
   version: flag((o) => (o.version = "long")),
   // nothing here reads a config file, a terminal or other file systems
   "no-config": flag(() => undefined),
@@ -245,11 +246,7 @@ const SPECS: Record<string, Spec> = {
   "no-pcre2-unicode": flag(() => undefined),
   debug: flag(() => undefined),
   colors: text(() => undefined),
-  color: choice(["never", "auto", "always", "ansi"], (_, v) =>
-    v === "always" || v === "ansi"
-      ? `--color=${v} is not supported: output is always plain`
-      : undefined,
-  ),
+  color: choice(["never", "auto", "always", "ansi"]),
   engine: {
     value: true,
     apply: (o, v) => {
@@ -338,6 +335,7 @@ const SHORT: Record<string, string> = {
   l: "files-with-matches",
   o: "only-matching",
   q: "quiet",
+  h: "help",
   n: "line-number",
   N: "no-line-number",
   H: "with-filename",

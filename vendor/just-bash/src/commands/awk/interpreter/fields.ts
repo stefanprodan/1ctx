@@ -4,19 +4,15 @@
  * Handles $0, $1, $2, etc. field access and modification.
  */
 
+import { utf8ByteLength } from "../../../encoding.js";
 import { ExecutionLimitError } from "../../../interpreter/errors.js";
 import type { UserRegex } from "../../../regex/index.js";
-import { chars } from "../chars.js";
 import { awkRegex } from "../regex.js";
 import type { AwkRuntimeContext } from "./context.js";
 import { toStr } from "./type-coercion.js";
 import type { AwkValue } from "./types.js";
 
-/**
- * (1ctx awk) A field separator as gawk reads FS: " " is runs of space, tab and
- * newline with the ends trimmed, "" each character, any other single
- * character that character, and two or more characters a regex.
- */
+/** (1ctx awk) An FS or split separator, classified as gawk does. */
 export type FieldSeparator =
   | { kind: "space" }
   | { kind: "chars" }
@@ -29,15 +25,10 @@ export function compileSeparator(fs: string): FieldSeparator {
   if (fs === " ") return SPACE_SEPARATOR;
   if (fs === "") return { kind: "chars" };
   if (fs.length === 1) return { kind: "char", char: fs };
-  // (1ctx awk) a field separator matches as match() does
   return { kind: "regex", regex: awkRegex(fs) };
 }
 
-/**
- * (1ctx awk) Fields and the separators between them. seps[i] is the text
- * between fields i and i+1 (from 1); under the space separator seps[0]
- * and seps[n] hold the leading and trailing whitespace when there is any.
- */
+/** (1ctx awk) The fields and separators that gawk's split() returns. */
 export interface SplitText {
   fields: string[];
   seps: Map<number, string>;
@@ -45,73 +36,136 @@ export interface SplitText {
 
 const SPACE_RUN = /[ \t\n]+/g;
 
-export function splitText(text: string, sep: FieldSeparator): SplitText {
+export function splitText(
+  text: string,
+  sep: FieldSeparator,
+  limit = Number.POSITIVE_INFINITY,
+): SplitText {
   const fields: string[] = [];
   const seps = new Map<number, string>();
+  const push = (field: string, separator?: string): boolean => {
+    if (fields.length >= limit) return false;
+    fields.push(field);
+    if (separator !== undefined) seps.set(fields.length, separator);
+    return true;
+  };
   if (sep.kind === "space") {
     SPACE_RUN.lastIndex = 0;
     let pos = 0;
-    for (let m = SPACE_RUN.exec(text); m; m = SPACE_RUN.exec(text)) {
-      if (m.index === 0) {
-        seps.set(0, m[0]);
-      } else {
-        fields.push(text.slice(pos, m.index));
-        seps.set(fields.length, m[0]);
-      }
-      pos = m.index + m[0].length;
+    for (let match = SPACE_RUN.exec(text); match; match = SPACE_RUN.exec(text)) {
+      if (match.index === 0) seps.set(0, match[0]);
+      else if (!push(text.slice(pos, match.index), match[0])) break;
+      pos = match.index + match[0].length;
     }
-    if (pos < text.length) {
-      fields.push(text.slice(pos));
-      seps.delete(fields.length);
-    }
+    if (pos < text.length && push(text.slice(pos))) seps.delete(fields.length);
     return { fields, seps };
   }
   if (text === "") return { fields, seps };
-  if (sep.kind === "chars") return { fields: chars(text), seps };
+  if (sep.kind === "chars") {
+    for (const char of text) if (!push(char)) break;
+    return { fields, seps };
+  }
   let pos = 0;
   let from = 0;
   for (;;) {
-    let start: number;
-    let end: number;
-    if (sep.kind === "char") {
-      start = text.indexOf(sep.char, from);
-      end = start + 1;
-    } else {
-      const m = sep.regex.scan(text, from);
-      start = m ? m.start : -1;
-      end = m ? m.end : -1;
-      // an empty match separates nothing
-      if (m && end === start) {
-        from = start + 1;
-        if (from > text.length) start = -1;
-        else continue;
-      }
-    }
+    const match = sep.kind === "regex" ? sep.regex.scan(text, from) : null;
+    const start = sep.kind === "char" ? text.indexOf(sep.char, from) : match?.start ?? -1;
+    const end = sep.kind === "char" ? start + 1 : match?.end ?? -1;
     if (start < 0) break;
-    fields.push(text.slice(pos, start));
-    seps.set(fields.length, text.slice(start, end));
+    if (end === start) {
+      from = start + 1;
+      if (from <= text.length) continue;
+      break;
+    }
+    if (!push(text.slice(pos, start), text.slice(start, end))) break;
     pos = end;
     from = end;
   }
-  fields.push(text.slice(pos));
+  push(text.slice(pos));
   return { fields, seps };
 }
 
 /**
- * Split a record into fields based on the field separator.
- * (1ctx awk) The one splitter for records, $0 assignments and sub/gsub on $0:
- * in paragraph mode (RS == "") a newline also separates fields.
+ * Split a line into fields based on the field separator.
+ * Stops one field past maxArrayElements so oversized records are rejected
+ * without materializing every field.
+ * (1ctx awk) Paragraph mode also treats a newline as a separator.
  */
-export function splitRecord(ctx: AwkRuntimeContext, line: string): string[] {
+export function splitFields(ctx: AwkRuntimeContext, line: string): string[] {
   // Empty line always has 0 fields in AWK
   if (line === "") {
     return [];
   }
-  const sep = ctx.fieldSep;
-  if (ctx.RS === "" && sep.kind !== "space" && sep.kind !== "chars") {
-    return line.split("\n").flatMap((part) => splitText(part, sep).fields);
+  const max = ctx.maxArrayElements;
+  const paragraph =
+    ctx.RS === "" && ctx.fieldSep.kind !== "space" && ctx.fieldSep.kind !== "chars";
+  const fields: string[] = [];
+  for (const part of paragraph ? line.split("\n") : [line]) {
+    // String.prototype.split treats its limit as a uint32, so leave huge or
+    // unlimited maxima unbounded rather than letting them wrap
+    const limit = max < 0xfffffffe ? max - fields.length + 1 : undefined;
+    // a loop, not a spread: a spread of 700k fields overflows the stack
+    for (const field of splitText(part, ctx.fieldSep, limit).fields) {
+      fields.push(field);
+    }
+    if (fields.length > max) {
+      throw new ExecutionLimitError(
+        `field count limit exceeded (${max})`,
+        "array_elements",
+      );
+    }
   }
-  return splitText(line, sep).fields;
+  return fields;
+}
+
+/**
+ * Grow the fields array to at least `count` entries, padding with "".
+ * Rejects growth beyond maxArrayElements (or a non-finite count, even when
+ * the limit is Infinity) before allocating.
+ */
+export function ensureFieldCount(ctx: AwkRuntimeContext, count: number): void {
+  if (Number.isFinite(count) && count <= ctx.fields.length) return;
+  if (!Number.isFinite(count) || count > ctx.maxArrayElements) {
+    throw new ExecutionLimitError(
+      `field count limit exceeded (${ctx.maxArrayElements})`,
+      "array_elements",
+    );
+  }
+  // The padded record needs at least count - 1 separators, so reject growth
+  // that could never be rebuilt before allocating the padding
+  if (
+    ctx.maxOutputSize > 0 &&
+    (count - 1) * utf8ByteLength(ctx.OFS) > ctx.maxOutputSize
+  ) {
+    throw recordSizeError(ctx);
+  }
+  while (ctx.fields.length < count) {
+    ctx.fields.push("");
+  }
+}
+
+function recordSizeError(ctx: AwkRuntimeContext): ExecutionLimitError {
+  return new ExecutionLimitError(
+    `record size limit exceeded (${ctx.maxOutputSize} bytes)`,
+    "string_length",
+  );
+}
+
+/**
+ * Rebuild $0 from the fields array, checking the joined size first.
+ */
+export function rebuildLine(ctx: AwkRuntimeContext): void {
+  if (ctx.maxOutputSize > 0) {
+    let size = Math.max(0, ctx.fields.length - 1) * utf8ByteLength(ctx.OFS);
+    for (const field of ctx.fields) {
+      size += utf8ByteLength(field);
+      if (size > ctx.maxOutputSize) break;
+    }
+    if (size > ctx.maxOutputSize) {
+      throw recordSizeError(ctx);
+    }
+  }
+  ctx.line = ctx.fields.join(ctx.OFS);
 }
 
 /**
@@ -142,27 +196,18 @@ export function setField(
   if (index === 0) {
     // Setting $0 re-splits the line
     ctx.line = toStr(ctx, value);
-    ctx.fields = splitRecord(ctx, ctx.line);
+    ctx.fields = splitFields(ctx, ctx.line);
     ctx.NF = ctx.fields.length;
   } else if (index < 0) {
     // (1ctx awk) gawk's fatal error
     throw new Error(`attempt to access field ${index}`);
   } else {
-    // (1ctx awk) fields are bounded like array elements
-    if (index > ctx.maxArrayElements) {
-      throw new ExecutionLimitError(
-        `field limit exceeded (${ctx.maxArrayElements})`,
-        "array_elements",
-      );
-    }
     // Extend fields array if needed
-    while (ctx.fields.length < index) {
-      ctx.fields.push("");
-    }
+    ensureFieldCount(ctx, index);
     ctx.fields[index - 1] = toStr(ctx, value);
     ctx.NF = ctx.fields.length;
     // Rebuild $0 from fields
-    ctx.line = ctx.fields.join(ctx.OFS);
+    rebuildLine(ctx);
   }
 }
 
@@ -171,7 +216,7 @@ export function setField(
  */
 export function setCurrentLine(ctx: AwkRuntimeContext, line: string): void {
   ctx.line = line;
-  ctx.fields = splitRecord(ctx, line);
+  ctx.fields = splitFields(ctx, line);
   ctx.NF = ctx.fields.length;
 }
 

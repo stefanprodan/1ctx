@@ -1118,16 +1118,6 @@
       "exit": 0
     },
     {
-      "name": "index: the index reads the term's input",
-      "args": [
-        "-c",
-        ".a[.k]"
-      ],
-      "stdin": "{\"a\":{\"x\":1},\"k\":\"x\"}\n",
-      "stdout": "1\n",
-      "exit": 0
-    },
-    {
       "name": "iterate: null is an error",
       "args": [
         "-c",

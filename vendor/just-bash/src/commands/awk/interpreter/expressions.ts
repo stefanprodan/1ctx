@@ -238,7 +238,8 @@ async function evalBinaryOp(
           );
     try {
       return createUserRegex(pattern).test(toStr(ctx, left)) ? 1 : 0;
-    } catch {
+    } catch (error) {
+      rethrowFatalExecutionError(error);
       return 0;
     }
   }
@@ -261,7 +262,8 @@ async function evalBinaryOp(
           );
     try {
       return createUserRegex(pattern).test(toStr(ctx, left)) ? 0 : 1;
-    } catch {
+    } catch (error) {
+      rethrowFatalExecutionError(error);
       return 1;
     }
   }

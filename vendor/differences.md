@@ -47,6 +47,16 @@ read as YAML, an unset one an error), `strenv(NAME)` (a string, an
 unset one empty), `to_json`, `tag` and `kind`, which jq 1.8 does not
 define.
 
+## The regex pattern cap
+
+Upstream 3.6.3 caps a compiled regex at 16 KiB (`MAX_REGEX_PATTERN_LENGTH`
+in `src/regex/user-regex.ts`); the GNU tools, ripgrep and bash have no
+such cap. A pattern past it is an execution limit: in grep, rg
+(an ignore-file line included), `[[ =~ ]]`, `expr` and `find -regex` it
+ends the whole script with exit 126; in sed, awk and jq it fails the
+command alone. A `-F` list counts as one pattern, its lines joined, so
+`grep -vFf ids f` with a few thousand short ids is past the cap.
+
 ## Where our jq still differs from jq
 
 `test/vendor/just-bash/jq-paths.test.ts` pins path expressions against
@@ -90,8 +100,10 @@ from jq 1.8.2 for the dialect rules. Where they part:
   0), where jq cuts them to integers first.
 - nan compares as JavaScript's NaN, so `nan < 1` is false and a list
   holding nan sorts out of order; jq orders nan below every number.
-- `.a[.k]?` as a path reads `.k` from `.a`, where jq reads it from the
-  input.
+- In path mode, `.a[.k]?` reads `.k` from `.a`, where jq reads it from
+  the input. With several base and index outputs, our base varies first,
+  where jq's index varies first. A slice with an empty bound still
+  reads its base, so an error there is raised where jq yields nothing.
 - mikefarah's names above are accepted, and a few jq 1.8 no longer
   defines (`leaf_paths`, `ascii`); `have_literal_numbers`,
   `have_decnum` and `--seq` are not.
@@ -262,7 +274,7 @@ holds our rg to it; a case with `accept` pins ours. Where they part:
 - A file that is not valid UTF-8 is searched as text with its bad bytes
   replaced, where ripgrep prints them as they are. `-E` takes UTF-8 and
   `none` only.
-- `-p` and `--color=always` print no colour, the second refused.
+- `-p`, `--color=always` and `--color=ansi` print no colour.
 - `--stats` counts a matching line as one match, where ripgrep counts
   every match on it.
 - The `accessed` and `created` sort keys order by mtime, the one time a

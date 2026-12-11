@@ -263,10 +263,7 @@ describe("rg error handling", () => {
     expect(result.stderr).toBe("rg: unrecognized flag --unknown-option\n");
   });
 
-  // (1ctx rg) a type that selects no file leaves nothing searched, exit 2
-  it("should return no matches for unknown type", async () => {
-    // Unknown types don't produce an error - they just match no files
-    // This allows --type-add to define custom types
+  it("should error for an unknown type after resolving custom types", async () => {
     const bash = new Bash({
       cwd: "/home/user",
       files: {
@@ -276,6 +273,6 @@ describe("rg error handling", () => {
     const result = await bash.exec("rg -t unknowntype hello");
     expect(result.exitCode).toBe(2);
     expect(result.stdout).toBe("");
-    expect(result.stderr).not.toBe("");
+    expect(result.stderr).toBe("rg: unrecognized file type: unknowntype\n");
   });
 });

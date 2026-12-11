@@ -17,10 +17,10 @@ release. Two files beside it hold the rest:
 | | |
 |---|---|
 | Upstream | `vercel-labs/just-bash`, directory `packages/just-bash` |
-| Tag | `just-bash@3.6.0` |
-| Kept as | a squashed `git subtree` at `vendor/just-bash`, split `c99a0c4` |
+| Tag | `just-bash@3.6.4` |
+| Kept as | a squashed `git subtree` at `vendor/just-bash`, split `2cbd6bf` |
 | Resolved by | the `just-bash` entry of `paths` in `tsconfig.json`, pointing at `vendor/just-bash/src/index.ts`; Bun honours it when running, testing and compiling |
-| Its packages | pinned devDependencies in our `package.json`, the versions its 3.6.0 release resolved to |
+| Its packages | pinned devDependencies in our `package.json`, the versions its 3.6.4 release resolved to |
 
 Code in `src/` and `test/` imports `just-bash` as a package. Nothing
 outside `vendor/just-bash/` reaches into its files, but the unit tests
@@ -199,7 +199,7 @@ runs the suite twice and writes the list only when both runs agree
 
    ```sh
    git log -1 --grep='^git-subtree-dir: vendor/just-bash$' --format=%B
-   git clone --depth 1 --branch just-bash@3.6.0 \
+   git clone --depth 1 --branch just-bash@3.6.4 \
      https://github.com/vercel-labs/just-bash /tmp/just-bash-old
    git -C /tmp/just-bash-old subtree split --prefix=packages/just-bash -b vendor
    git fetch /tmp/just-bash-old vendor

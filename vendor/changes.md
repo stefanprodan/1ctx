@@ -174,28 +174,27 @@ Before: the command word was one string, so a wrapper such as
 
 ### exec-env: a command another command runs gets the exported variables
 Files: `src/Bash.ts`, `src/commands/env/env.ts`,
-  `src/commands/bash/bash.ts`, `src/commands/time/time.ts`,
+  `src/commands/time/time.ts`,
   `src/commands/timeout/timeout.ts`, `src/commands/find/find.ts`,
   `src/commands/xargs/xargs.ts`, `src/commands/rg/rg-read.ts`,
   `src/interpreter/builtins/local.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/env.test.ts`
 
-Now: an exec's `env` is the new shell's environment, its names exported,
-and with `replaceEnv` the only one, beside the variables a shell sets
-itself (`IFS`, `OSTYPE`, `SHELLOPTS` and the rest). A command another
-command runs (`sh -c`, `bash -c`, `env`, `time`, `timeout`,
+Now: a command another command runs (`env`, `time`, `timeout`,
 `find -exec`, `xargs`, rg's `--pre`) gets the caller's exported
-variables and nothing else, not the first shell's. A child shell resets
-`IFS` to space, tab and newline, as bash does. `env`, `printenv` and
-`time` read the exported variables, not every shell variable. `local -x`
-exports the local until the function returns.
+variables and nothing else, `env -i` and `env -u` included. `env`,
+`printenv` and `time` read the exported variables, not every shell
+variable. `local -x` exports the local until the function returns.
+Upstream 3.6.1's #439 now starts `sh -c` and `bash -c` from the
+exported environment, with `replaceEnv` and `IFS` as ours did; that
+part is upstream's.
 
-Before: `env SLOT=1 sh -c 'echo $SLOT'` printed nothing; `env -i` and
-`env -u` did not reach a child shell, which fell back to the first
-shell's variables, as did `timeout` and `find -exec`; `export -n` did
-not hide a variable from `time`; `local -x` exported nothing; and `env`
-and `printenv` listed unexported variables and `0=sh`.
+Before: `env -i` and `env -u` did not reach a child shell, which fell
+back to the first shell's variables, as did `timeout` and `find -exec`;
+`export -n` did not hide a variable from `time`; `local -x` exported
+nothing; and `env` and `printenv` listed unexported variables and
+`0=sh`.
 
 ### shell-options: bash and sh read their invocation options
 Files: `src/commands/bash/bash.ts`, `src/types.ts`, `src/Bash.ts`
@@ -294,15 +293,15 @@ exit 124. Upstream's #506 and #397 do not cover it.
 
 ### deadline-abort: a command cut by its deadline ends the script
 Files: `src/interpreter/helpers/loop.ts`,
-  `src/interpreter/control-flow.ts`, `src/interpreter/subshell-group.ts`,
-  `src/interpreter/interpreter.ts`
+  `src/interpreter/control-flow.ts`, `src/interpreter/subshell-group.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/deadline-abort.test.ts`
 
 Now: a command stopped by its execution deadline or an abort ends the
 script with 124 wherever it ran: a loop, if, case, subshell, group or
-function body, or a `[[ ]]` test passes its error up as a limit's,
-with the output before it.
+function body passes its error up as a limit's, with the output before it.
+Upstream 3.6.3's #795 now does the same for `[[ ]]`, so that part is
+upstream's.
 
 Before: those bodies caught it as any other error, so the command
 failed with `execution aborted`, exit 1, and the script went on. Only
@@ -596,7 +595,9 @@ Now:
   `>&file`, `<>`, `exec N>`) answers `bash: <target as typed>: <words>`
   (`Read-only file system`, `Not a directory`, `Is a directory`, `No such
   file or directory`, `Too many levels of symbolic links`, ...) with exit
-  1 and the command not run, as upstream's open PR #127 does. `<>`
+  1 and the command not run, as upstream's open PR #127 does; upstream
+  3.6.1's #561 answers the missing and non-directory parents the same
+  way, the other refusals are ours. `<>`
   refuses a read-only file by setting the time it already has, which
   changes nothing elsewhere. A refused write after the open is `bash:
   <command>: write error: <words>`. A
@@ -616,7 +617,8 @@ Now:
   `find -delete`, `time -o` and awk's `print >` (`cannot redirect to`).
 - **Reads.** a file over the read limit (EFBIG) is `<cmd>: <path>: File
   too large` in every command that reads files, `rg: <path>: File too
-  large (os error 27)` and exit 2 in rg, which skipped it silently.
+  large (os error 27)` and exit 2 in rg, which skipped it silently; in rg
+  a file past the string cap, which it cannot decode, is the same.
   A looping link (ELOOP) is `Too many levels of symbolic links` in a
   redirect and in a command that reads through `readErrorWords`.
 - **The fallback.** a command that lets a read-only refusal or EFBIG
@@ -774,9 +776,9 @@ Now:
 - **Standard streams.** `print > "/dev/stdout"` prints and
   `print > "/dev/stderr"` reaches stderr, and `getline < "-"` or
   `getline < "/dev/stdin"` reads standard input.
-- **Caps.** fields are capped like array elements, `ARGV` and `ENVIRON`
-  elements count against the cap, a gap in `ARGV` is skipped whole, and
-  the compiled record separators live with the command.
+- **Other caps.** `ARGV` and `ENVIRON` elements count against the array
+  cap, a gap in `ARGV` is skipped whole, and compiled record separators
+  live with the command.
 - **gawk.** `gawk` is a second name of awk, and `--version` or `-V`
   among the options answers `GNU Awk 5.4.1 (just-bash, compatible)` and
   a line saying what this is, exit 0.
@@ -837,8 +839,7 @@ Before:
 - **Field separators.** `-F.` split on every character and `-F'|'`
   crashed.
 - **Arrays.** `length(arr)` was 0 and `a["k"];` created nothing.
-- **match().** `match(line, /re/, m)` left `m` empty, and a limit error
-  inside `match` was swallowed.
+- **match().** `match(line, /re/, m)` left `m` empty.
 - **Checks before the run.** extra arguments were ignored
   (`match(s, re, m)` left `m` empty with exit 0), an unknown function
   answered the empty string, and `IGNORECASE=1` or `FIELDWIDTHS` changed
@@ -855,9 +856,9 @@ Before:
   exited 0 where gawk exits 3.
 - **Standard streams.** `print > "/dev/stdout"` wrote a file that name
   and getline from stdin answered -1.
-- **Caps.** `$100000000 = "x"` took gigabytes, `split(s, ARGV)` escaped
-  the cap, `ARGC = 1e8` spun for ten seconds and a module-level cache
-  kept each command's last input.
+- **Other caps.** `split(s, ARGV)` escaped the array cap, `ARGC = 1e8`
+  spun for ten seconds and a module-level cache kept each command's last
+  input.
 - **gawk.** a model asked for gawk found `gawk: command not found` and
   `awk --version` refused, and spent a chat looking for a gawk binary.
 - **asort and asorti.** both were functions not defined, and a model
@@ -1338,8 +1339,12 @@ Tests: `test/vendor/just-bash/jq-paths.test.ts`
 Now: jq and yq assignments (`=`, `|=`, `+=` and the rest), `path`,
 `del`, `delpaths`, `setpath`, `getpath` and `pick` evaluate the left
 side as jq's path expression, then set or delete each path it yields;
-`path-operations.ts` and the old setter are gone. A `def f($x)`
-parameter is bound in value and path mode.
+`path-operations.ts` and the old setter are gone. A computed index reads
+the input of its whole term, an empty index yields no path without
+reading the base, and index errors name the offending key; upstream
+3.6.1's #552 reads the index from the input the same way, in its own
+evaluator, while path mode is ours. A
+`def f($x)` parameter is bound in value and path mode.
 
 Before: upstream guessed paths from the shape of the query:
 `select(.kind == "Deployment").spec.replicas = 3` set every document, a
@@ -1725,6 +1730,7 @@ Files: `src/commands/rg/rg-options.ts`, `src/commands/rg/rg.ts`,
   `src/commands/rg/rg-parser-threads.test.ts`,
   `src/commands/rg/rg.basic.test.ts`,
   `src/commands/rg/rg.edge-cases.test.ts`,
+  `src/commands/rg/rg.grep-tool.test.ts`,
   `src/commands/rg/rg.filtering.test.ts`,
   `src/commands/rg/rg.flags.test.ts`,
   `src/commands/rg/rg.max-count.test.ts`,
@@ -1750,13 +1756,17 @@ Now:
   refusal exits 2 in ripgrep's words. The options it refused: `-M`,
   `--max-columns-preview`, `--trim`, `-E` (UTF-8 and `none`; another
   encoding refused), `-V`, `--version`, `-p`, `--no-heading`, `--color`
-  (`always` refused), `--colors`, `--sort` and `--sortr` with every key,
+  (all choices accepted with plain output), `--colors`, `--sort` and `--sortr`
+  with every key,
   `--sort-files`, `--no-ignore-parent`, `--no-ignore-files`,
   `--require-git`, `--crlf`, `--binary`, `--no-messages`, `--null-data`,
   `--path-separator`, `--no-unicode`, `-P`, `--pcre2` and `--engine`,
   the field separators, `-h` as the help, with `--no-config`,
   `--one-file-system`, `--line-buffered`, `--no-require-git`,
   `--auto-hybrid-regex`, `--no-pcre2-unicode` and `--debug` accepted.
+  Upstream 3.6.1's #584 now covers `--`, colour choices, heading layout,
+  glob precedence, explicit files, zero limits and the overlapping exit-code
+  cases; the other options and parser rules remain local.
 - **Globs and ignore files.** one glob compiler for `-g`, `--iglob`,
   `--type-add` and the ignore files: braces, a glob without a slash at
   any depth and pruning a directory, a leading `/` anchoring, the last
@@ -1767,15 +1777,20 @@ Now:
   time orders by mtime.
 - **Output and errors.** a missing path is reported and the others
   searched before exit 2, `-q` and `--json` included; a search whose
-  filters left no file is ripgrep's `No files were searched`; a newline
-  in a pattern without `-U` is ripgrep's error; `-` is stdin, named
-  `<stdin>`; a blank line in a pattern file is the empty pattern; binary
+  filters left no file is ripgrep's `No files were searched`; empty direct
+  stdin is searched instead of the current directory; a newline in a pattern
+  without `-U` is ripgrep's error; `-` is stdin, named `<stdin>`; a blank line in a pattern file is the empty pattern; binary
   files in a walk are searched under `--binary` and `-uuu`; `--heading`
   puts a blank line between files and no heading over one; `--vimgrep`
   always names the file; `-0` follows every name; `--path-separator`;
   `-M` and `--max-columns-preview` in ripgrep's words, counting the
   line's end, `--trim`, `--crlf`; `-o -v` prints the selected lines;
-  `--json` gives way to `-c`, `-l` and `--files`.
+  `--json` gives way to `-c`, `-l` and `--files`; an entry it cannot
+  stat is `Unable to access path` and a file it cannot read `Unable to
+  read file`, in upstream's words; an ignore line past upstream's 16 KiB
+  pattern cap (3.6.3's #795) ends the script with that limit's error,
+  as upstream does.
+  Upstream 3.6.1's #401 supplies the empty-stdin selection.
 - **Replacement.** ripgrep's replacement: `$N`, `${N}`, `$name`,
   `${name}` and `$$`, a bare name running as far as letters, digits and
   `_` go; applied with context, `--passthru`, `--vimgrep`, to empty
@@ -1809,8 +1824,10 @@ Before:
 - **Globs and ignore files.** `-g '*.{ts,go}'` found nothing,
   `-g '!src'` searched `src`, and a glob never overrode a `.gitignore`.
 - **Output and errors.** a missing file was silent with exit 0 beside a
-  match, stdin was never `-`, and the heading and vimgrep shapes were
-  not ripgrep's.
+  match, stdin was never `-`, an empty direct stdin searched the current
+  directory, the heading and vimgrep shapes were not ripgrep's, and an
+  entry it could not read or an ignore line over the pattern cap was
+  skipped silently.
 - **Replacement.** `-r '${1}x'` was printed as written, `$$1` was the
   group, and a multiline replacement printed the lines unchanged.
 - **Regex syntax.** `-o '\w+'` cut `café` to `caf`, `\<foo\>` matched
@@ -1887,7 +1904,7 @@ Now:
 - **Context.** a selected line inside an earlier line's context prints
   as a match; `--` separates groups that do not touch and files, `-A0`
   included; `-o` still prints context lines whole in rg, as ripgrep
-  does.
+  does. Upstream 3.6.1's #584 covers overlapping context prefixes.
 - **Empty matches.** an empty match moves one code point on and never
   asks RE2JS past the line's end; grep `-o` prints no line for an empty
   match, rg `-o` an empty one, as each tool does.
@@ -1896,6 +1913,7 @@ Now:
   so.
 - **-m and -c.** `-m` stops at the NUM-th selected line in every mode
   and `-m 0` selects nothing; grep's `-c -o` counts lines, rg's matches.
+  Upstream 3.6.1's #584 covers the per-file count limits and zero limit.
 - **Byte offsets.** `-b`, `--column` and `--vimgrep` count UTF-8 bytes.
 - **-w.** `-w` is checked in code on Unicode letters, digits and `_`, a
   shorter match at the same start tried first, each retry charged to the
@@ -1999,16 +2017,6 @@ of its definition.
 Before: an argument ran once, on the call's input, and its outputs were
 pasted in as literals, so `def m(f): [.[] | f]; [1,2] | m(. * 2)`
 failed.
-
-### jq-index-input: an index reads the term's input
-Files: `src/commands/query-engine/evaluator.ts`
-Upstream: not reported
-Tests: `test/vendor/just-bash/jq-1.8.test.ts`
-
-Now: `.a[.k]` reads `.k` from the input of the whole term, as jq and
-mikefarah's yq do.
-
-Before: it read `.a.k`, so `.a[.k]` was null.
 
 ### jq-iterate-null: jq stops on iterating null
 Files: `src/commands/query-engine/evaluator.ts`,

@@ -408,6 +408,8 @@ function push(ctx: EvalContext, out: Located[], item: Located): void {
     );
   }
   assertQueryResultCapacity(ctx, out.length);
+  // a computed path is copied before it is kept (1ctx jq-paths)
+  chargeQueryWork(ctx, item.path.length);
   out.push(item);
 }
 
@@ -578,8 +580,10 @@ function pathsOf(v: QueryValue, ast: AstNode, ctx: EvalContext): Located[] {
 
     case "Index": {
       const base = ast.base;
-      // The index is read from the input of the whole term: .a[.i]
+      // The index is read from the input of the whole term: .a[.i], and an
+      // empty index never evaluates the base (1ctx jq-paths)
       const indices = evaluate(v, ast.index, ctx);
+      if (indices.length === 0) return [];
       return through(
         ctx,
         () => (base ? evaluatePaths(v, base, ctx) : HERE(v)),

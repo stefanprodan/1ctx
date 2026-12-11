@@ -9,6 +9,7 @@
  * - Double-star patterns (for matching across directories)
  */
 
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import type { IFileSystem } from "../../fs/interface.js";
 import {
   compileIgnoreGlob,
@@ -49,7 +50,8 @@ export class GitignoreParser {
       try {
         // (1ctx rg) ripgrep's glob rules, braces included
         this.patterns.push(compileIgnoreGlob(trimmed, false, true));
-      } catch {
+      } catch (error) {
+        rethrowFatalExecutionError(error);
         // a line that is not a glob is skipped, as ripgrep skips it
       }
     }
@@ -176,7 +178,8 @@ export class GitignoreManager {
           const parser = new GitignoreParser(dir, kindOf(filename));
           parser.parse(content);
           this.parsers.push(parser);
-        } catch {
+        } catch (error) {
+          rethrowFatalExecutionError(error);
           // No ignore file in this directory
         }
       }
@@ -198,7 +201,8 @@ export class GitignoreManager {
         const parser = new GitignoreParser(dir, kindOf(filename));
         parser.parse(content);
         this.parsers.push(parser);
-      } catch {
+      } catch (error) {
+        rethrowFatalExecutionError(error);
         // No ignore file in this directory
       }
     }

@@ -29,14 +29,6 @@ describe("rg's words", () => {
     expect(result.exitCode).toBe(2);
   });
 
-  test("--color=always is refused naming it", async () => {
-    const result = await run("rg --color=always x hay", { "/work/hay": "x\n" });
-    expect(result.stderr).toBe(
-      "rg: error parsing flag --color: --color=always is not supported: output is always plain\n",
-    );
-    expect(result.exitCode).toBe(2);
-  });
-
   test("-h prints the help, as ripgrep's short help", async () => {
     const result = await run("rg -h");
     expect(result.stdout).toStartWith("rg - recursively search");

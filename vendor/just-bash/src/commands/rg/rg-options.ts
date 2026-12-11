@@ -25,6 +25,7 @@ export interface RgOptions {
   stats: boolean;
   onlyMatching: boolean;
   maxCount: number;
+  help: boolean;
   lineNumber: boolean;
   noFilename: boolean;
   withFilename: boolean;
@@ -131,8 +132,8 @@ export function createDefaultOptions(): RgOptions {
     filesWithoutMatch: false,
     stats: false,
     onlyMatching: false,
-    // (1ctx search-engine) no limit; -m 0 selects nothing
     maxCount: -1,
+    help: false,
     lineNumber: false,
     noFilename: false,
     withFilename: false,
