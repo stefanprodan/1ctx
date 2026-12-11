@@ -229,6 +229,8 @@ export function buildSearchRegex(
   return buildPatterns([combinedPattern], {
     ...common,
     mode: fixed ? "fixed" : "perl",
+    // (1ctx fixed-list-cap) Several literals were escaped before perl mode.
+    fixedStrings: options.fixedStrings,
     // (1ctx rg) Rust's syntax: Unicode classes, \< and \>
     rust: fixed ? undefined : { unicode: options.unicode },
   });

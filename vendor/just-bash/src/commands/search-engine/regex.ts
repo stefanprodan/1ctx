@@ -27,8 +27,13 @@ const POSIX_CLASS_MAP = new Map<string, string>([
 
 export type RegexMode = "basic" | "extended" | "fixed" | "perl";
 
+/** (1ctx fixed-list-cap) Compiled limit for grep and rg fixed-string lists. */
+export const FIXED_LIST_PATTERN_LENGTH = 256 * 1024;
+
 export interface RegexOptions {
   mode: RegexMode;
+  /** (1ctx fixed-list-cap) The caller escaped a fixed-string list itself. */
+  fixedStrings?: boolean;
   ignoreCase?: boolean;
   /**
    * (1ctx search-engine) Accepted for callers; the word check is the matcher's
@@ -327,6 +332,11 @@ export function buildPatterns(
   return {
     regex: createUserRegex(regexPattern, flags, {
       longest: options.mode !== "perl",
+      // (1ctx fixed-list-cap) Fixed lists are bounded apart from regex source.
+      maxPatternLength:
+        options.mode === "fixed" || options.fixedStrings
+          ? FIXED_LIST_PATTERN_LENGTH
+          : undefined,
     }),
     conditions: conditions.map(({ source, negated }) => ({
       regex: createUserRegex(
