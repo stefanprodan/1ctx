@@ -67,6 +67,14 @@ function hold(chat: ChatApp) {
   };
 }
 
+// until the queue holds n waiters; the test's timeout is the only
+// bound, since a slow runner takes more turns to get a request there
+async function waiters(chat: ChatApp, n: number, from?: "page" | "mcp") {
+  while (chat.app.searches.waiting(from) < n) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+}
+
 const searchPath = (projectId: string, q: string) =>
   `/api/projects/${projectId}/knowledge/search?q=${encodeURIComponent(q)}`;
 
@@ -147,9 +155,7 @@ describe("the composed search queue", () => {
         }),
       );
       const page = chat.member.call("GET", searchPath(chat.projectId, "topic"));
-      for (let i = 0; i < 200 && chat.app.searches.waiting("page") < 1; i++) {
-        await new Promise<void>((resolve) => setImmediate(resolve));
-      }
+      await waiters(chat, 1, "page");
       expect(chat.app.searches.waiting("page")).toBe(1);
       await held.release();
       const answer = await page;
@@ -206,9 +212,7 @@ describe("the composed search queue", () => {
         projectId: team.id,
         q: "topic",
       });
-      for (let i = 0; i < 200 && chat.app.searches.waiting() < 3; i++) {
-        await new Promise<void>((resolve) => setImmediate(resolve));
-      }
+      await waiters(chat, 3);
       expect(chat.app.searches.waiting()).toBe(3);
       const removed = await chat.admin.call(
         "DELETE",
