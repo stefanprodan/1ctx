@@ -327,17 +327,6 @@
         "images": true,
         "price": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 }
       },
-      "claude-sonnet-4-5": {
-        "window": 200000,
-        "tools": true,
-        "images": true,
-        "price": {
-          "input": 3,
-          "output": 15,
-          "cacheRead": 0.3,
-          "cacheWrite": 3.75
-        }
-      },
       "claude-sonnet-4-6": {
         "window": 1000000,
         "tools": true,
@@ -970,18 +959,6 @@
         "images": true,
         "price": { "input": 0.2, "output": 0.78 }
       },
-      "ministral-3b": {
-        "window": 128000,
-        "tools": true,
-        "images": false,
-        "price": { "input": 0.04, "output": 0.04 }
-      },
-      "mistral-medium-2505": {
-        "window": 128000,
-        "tools": true,
-        "images": true,
-        "price": { "input": 0.4, "output": 2 }
-      },
       "mistral-small-2503": {
         "window": 128000,
         "tools": true,
@@ -1381,6 +1358,12 @@
         "canonical": "minimax-m3.1-flash"
       },
       "minimax-m4": { "window": 1000000, "tools": true, "images": true },
+      "muse-ember-1.1-free": {
+        "window": 1048576,
+        "tools": true,
+        "images": true,
+        "canonical": "muse-ember-1.1"
+      },
       "muse-spark-1.2-contributor": {
         "window": 1048576,
         "tools": true,
