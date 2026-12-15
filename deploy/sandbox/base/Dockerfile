@@ -20,10 +20,10 @@ ARG RG_SHA256=bc0622e53bb9c097500ebbd2db7f00e4ec332cd1a2432cad3f127ee21655f41b
 # Dependabot bumps them. They are static binaries, so they run on any
 # base.
 FROM ghcr.io/jqlang/jq:1.8.2@sha256:b9c68867e5766576263a222e91db3de422d802069c7af70440e667a95344e486 AS jqdist
-FROM mikefarah/yq:4.54.3@sha256:7834187596ad56fd5a81436114e0b0b9dd54c91bb43946d1f7145b2be5f9c3d2 AS yqdist
+FROM mikefarah/yq:4.55.1@sha256:fa87b3ad7c976c0bed64906caf15d7038da29b47d70259a613aa7694de6dc71b AS yqdist
 
 # the variants Dockerfile's Rust, so Dependabot moves both
-FROM rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67 AS rgbuild
+FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS rgbuild
 ARG RG_VERSION
 ARG RG_SHA256
 ADD --checksum=sha256:${RG_SHA256} \
@@ -37,7 +37,7 @@ RUN cd /src \
 
 # one pin for the base and git's build, so git links the libraries the
 # base ships
-FROM ghcr.io/astral-sh/uv:python3.15-trixie-slim@sha256:3ee10471b12b57f6f86d03f68c44fbd4bb8d5540efa25ab3b89159e1216b1a70 AS trixie
+FROM ghcr.io/astral-sh/uv:python3.15-trixie-slim@sha256:13f26d88c3acd9b155db42e52d4d6e5620d94f5f6617dee5461dfdf550fb4df6 AS trixie
 
 FROM trixie AS gitbuild
 RUN apt-get update \
