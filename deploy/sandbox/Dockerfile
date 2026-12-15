@@ -15,15 +15,15 @@
 
 # The base by tag and digest, so Dependabot bumps the digest through a
 # pull request and a moved tag changes nothing until it merges
-FROM ghcr.io/stefanprodan/1ctx-shell-base:trixie@sha256:eb5479dbc6f8a5cebf392a2271924b0734bb92962e84e7aad6104bef289b954e AS base
-FROM ghcr.io/stefanprodan/1ctx-shell-base:trixie-cc@sha256:c47f6d5a633ea9461b43890724d49ffbf2af7799d6810da94e03247945cc318c AS cc
+FROM ghcr.io/stefanprodan/1ctx-shell-base:trixie@sha256:73755d52a4650bd5df24e22206a4d59ab3d9e2f0a99e7add453bcfe7f2b00345 AS base
+FROM ghcr.io/stefanprodan/1ctx-shell-base:trixie-cc@sha256:51ff23c6ef0431a93277aef04268763431d1abbb01bf3801c17fead37b9b1bac AS cc
 
 # Bun, Go and Rust come from their official images, pinned by digest,
 # so Dependabot bumps them. Bun is the root Dockerfile's, and Rust the
 # base's ripgrep build's.
 FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS bundist
-FROM golang:1.27.4-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee AS godist
-FROM rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67 AS rustdist
+FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS godist
+FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS rustdist
 
 # node and npx run on Bun, so npm CLIs and #!/usr/bin/env node scripts
 # work. Bun is bunx only when called by that name, so npx is a wrapper.
