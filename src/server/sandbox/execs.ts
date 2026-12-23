@@ -12,6 +12,8 @@ import { type ExecEvent, type Gateway, SandboxUnavailable } from "./gateway.ts";
 import {
   BASH,
   fenceArgv,
+  KEEP_LOST,
+  type Keep,
   pullArgv,
   pushArgv,
   RECORDS,
@@ -55,9 +57,16 @@ function lostExec(step: Step, error: unknown): StepFailure {
     : new StepFailure(step, "transport");
 }
 
+// the container restarted under its name, so its trees are empty: gone
+// as a sandbox the gateway answers not ready
+export const restarted = (step: Step) =>
+  new StepFailure(step, "restarted", {
+    cause: new SandboxUnavailable("the sandbox restarted"),
+  });
+
 // the words a refused read back saves nothing with
 export function refusal(error: StepFailure): string {
-  if (error.reason === "unavailable")
+  if (error.reason === "unavailable" || error.reason === "restarted")
     return "the sandbox was lost after the command ended, so nothing was saved";
   if (error.step === "fence")
     return "the command's processes could not all be stopped, so nothing was saved";
@@ -78,7 +87,7 @@ export function refusal(error: StepFailure): string {
   return "the files could not be read back, so nothing was saved";
 }
 
-const FENCE_WORDS = new Set(["usage", "keep", "unstable", "survivors"]);
+const FENCE_WORDS = new Set(["usage", "unstable", "survivors"]);
 
 // what a helper prints past its own few lines is never read
 const SMALL = 4096;
@@ -86,6 +95,9 @@ const SMALL = 4096;
 export type Execs = {
   gateway: Gateway;
   sandbox: string;
+  // what the base was pushed to: the push, the command, the fence, the
+  // walk and the pull each prove it is still the one running
+  keep: Keep;
   signal: AbortSignal;
 };
 
@@ -157,7 +169,8 @@ async function small(
 export async function push(on: Execs, manifest: PushManifest): Promise<number> {
   let sent = 0;
   for (const chunk of pushChunks(manifest)) {
-    const { code, stdout } = await small(on, "push", pushArgv(), chunk);
+    const { code, stdout } = await small(on, "push", pushArgv(on.keep), chunk);
+    if (code === KEEP_LOST) throw restarted("push");
     const result = parsePushResult(stdout);
     if (code !== 0 || !result.ok) throw new StepFailure("push", "refused");
     sent++;
@@ -165,14 +178,11 @@ export async function push(on: Execs, manifest: PushManifest): Promise<number> {
   return sent;
 }
 
-export async function fence(
-  on: Execs,
-  keep: number,
-  started: string,
-): Promise<void> {
-  const { code, stdout } = await small(on, "fence", fenceArgv(keep, started));
+export async function fence(on: Execs): Promise<void> {
+  const { code, stdout } = await small(on, "fence", fenceArgv(on.keep));
   if (code !== 0 || !stdout.startsWith("FENCE ok")) {
     const word = /^FENCE (\w+)/.exec(stdout)?.[1];
+    if (word === "keep") throw restarted("fence");
     // the fence's own words only: its output is the sandbox's to forge
     throw new StepFailure(
       "fence",
@@ -194,7 +204,7 @@ export async function walk(
     code = await drain(
       on.gateway.exec({
         sandbox: on.sandbox,
-        command: walkArgv(limits, roots),
+        command: walkArgv(on.keep, limits, roots),
         environment: { ...SANDBOX_ENV },
         signal: on.signal,
       }),
@@ -206,6 +216,7 @@ export async function walk(
     if (on.signal.aborted) throw error;
     throw lostExec("walk", error);
   }
+  if (code === KEEP_LOST) throw restarted("walk");
   const result = decoder.end();
   if (!result.ok) throw new StepFailure("walk", result.reason);
   if (code !== 0) throw new StepFailure("walk", "exit");
@@ -250,7 +261,7 @@ async function pullOnce(
     code = await drain(
       on.gateway.exec({
         sandbox: on.sandbox,
-        command: pullArgv(bounds.fileBytes, roots),
+        command: pullArgv(on.keep, bounds.fileBytes, roots),
         stdin: pullRequest(escaped),
         environment: { ...SANDBOX_ENV },
         signal: AbortSignal.any([on.signal, stop.signal]),
@@ -268,6 +279,7 @@ async function pullOnce(
     if (on.signal.aborted) throw error;
     throw lostExec("pull", error);
   }
+  if (code === KEEP_LOST) throw restarted("pull");
   const result = decoder.end();
   if (!result.ok) throw new StepFailure("pull", result.reason);
   if (code !== 0) throw new StepFailure("pull", "exit");

@@ -38,7 +38,9 @@ fail() { echo "staging: $1" >&2; exit 1; }
 # the instance id, made by the server at its first start, so a box
 # without one answers 3 and the deploy installs the gateway after the
 # server instead of before it, waiting (WAIT=1) for the server to make
-# it. An unchanged gateway is never restarted.
+# it. An unchanged gateway is never restarted. One that must restart
+# empties every sandbox, so the server stops first, with its drain, and
+# is started again however this ends, on the binary in place.
 gateway() {
   local wait=${1:-}
   # called in a list, where set -e is off: each step returns itself
@@ -65,6 +67,30 @@ done
 sh() { bash "$dir/openshell.sh" "$@"; }
 sh docker
 changed=$(sh install "$dir" "$PORT" "1ctx-$id")
+bin=~/.1ctx/bin/1ctx
+serving() {
+  local status
+  status=$("$bin" service status) || return 1
+  case $status in
+    *"state: stopped"* | *"state: not installed"*) return 1 ;;
+  esac
+}
+finish() {
+  local code=$?
+  trap - EXIT
+  trap '' HUP INT TERM
+  serving || "$bin" service start || code=1
+  exit "$code"
+}
+# a box that had no id has no lease either
+if [ -n "$changed" ] && [ "$WAIT" != 1 ] && serving; then
+  trap finish EXIT
+  trap 'exit 1' HUP INT TERM
+  # after a dropped connection a write fails instead of killing the
+  # shell, which would skip finish
+  trap '' PIPE
+  "$bin" service stop
+fi
 sh launchd "$dir" "$changed"
 sh bundle "$dir" ~/.1ctx/secrets
 echo "gateway: healthy at https://127.0.0.1:$PORT, label 1ctx-$id"
@@ -115,15 +141,17 @@ ls -1t ~/.1ctx/backups/1ctx-*.sqlite | tail -n +$((KEEP + 1)) | while read -r f;
 done
 REMOTE
 
+  # Uploaded beside the live binary and renamed below: an interrupted copy
+  # must not leave the service manager restarting a truncated executable.
+  # Before the gateway, so the old server meets a new one only briefly.
+  scp -q bin/1ctx "$HOST:~/.1ctx/bin/1ctx.new"
+
   # the gateway before the server, so its sandboxes have one to reach
   local later=
   if [ "$SANDBOX" = 1 ]; then
     gateway || { [ $? = 3 ] && later=1; } || exit 1
   fi
 
-  # Upload beside the live binary and rename: an interrupted copy must not
-  # leave the service manager restarting a truncated executable.
-  scp -q bin/1ctx "$HOST:~/.1ctx/bin/1ctx.new"
   ssh_ "mv -f ~/.1ctx/bin/1ctx.new ~/.1ctx/bin/1ctx &&
     ~/.1ctx/bin/1ctx service install --restart --listen $LISTEN $FLAGS $DRAIN_FLAG"
 

@@ -176,6 +176,13 @@ export function setup(caps: Partial<typeof DEFAULT_LIMITS> = {}) {
     return { job, mounted };
   }
 
+  const hold = (rows: Rows) =>
+    leases.acquire(
+      call(rows),
+      time.now() + 20_000,
+      new AbortController().signal,
+    ) as Promise<SandboxHold>;
+
   // one command: acquire, run with the effect played on the tree
   async function run(
     rows: Rows,
@@ -199,17 +206,11 @@ export function setup(caps: Partial<typeof DEFAULT_LIMITS> = {}) {
       slot?: CommandHooks["slot"];
     } = {},
   ) {
-    const hold =
-      options.hold ??
-      ((await leases.acquire(
-        call(rows),
-        time.now() + 20_000,
-        new AbortController().signal,
-      )) as SandboxHold);
-    const fs = fake.files.get(hold.sandbox)!;
+    const held = options.hold ?? (await hold(rows));
+    const fs = fake.files.get(held.sandbox)!;
     const failed = { count: 0 };
-    const original = hold.failed;
-    hold.failed = () => {
+    const original = held.failed;
+    held.failed = () => {
       failed.count++;
       original();
     };
@@ -227,7 +228,7 @@ export function setup(caps: Partial<typeof DEFAULT_LIMITS> = {}) {
       {
         ...call(rows),
         mounted,
-        hold,
+        hold: held,
         ...(options.docs ? { docs: options.docs } : {}),
       },
       {
@@ -247,7 +248,7 @@ export function setup(caps: Partial<typeof DEFAULT_LIMITS> = {}) {
         phase: (phase) => phases.push(phase),
       },
     );
-    return { ...ran, hold, fs, job, mounted, phases, failed };
+    return { ...ran, hold: held, fs, job, mounted, phases, failed };
   }
 
   // what the commit would write for the answer, as mount.ts settles
@@ -280,7 +281,18 @@ export function setup(caps: Partial<typeof DEFAULT_LIMITS> = {}) {
     );
   }
 
-  return { time, fake, limits, leases, backend, run, landed, settled, jobOf };
+  return {
+    time,
+    fake,
+    limits,
+    leases,
+    backend,
+    hold,
+    run,
+    landed,
+    settled,
+    jobOf,
+  };
 }
 
 export const answerOf = (settled: Settled): Answer => {

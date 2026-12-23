@@ -8,7 +8,6 @@
 // the put-back.
 
 import type {
-  Answer,
   Job,
   Settled,
   SettleOutcome,
@@ -28,9 +27,9 @@ import {
   type Wanted,
 } from "./baseline.ts";
 import { walkBounds } from "./bounds.ts";
+import { type Printed, RECYCLED } from "./ends.ts";
 import { type Execs, fence, pull, push, removeRecords, walk } from "./execs.ts";
 import { SANDBOX_ROOTS } from "./frames.ts";
-import type { SandboxHold } from "./hold.ts";
 import {
   fill,
   openedOf,
@@ -60,11 +59,8 @@ import {
 
 export type Rows = ReturnType<NonNullable<ShellContext["docs"]>>;
 
-export type Printed = Omit<Answer, "changes" | "refused">;
-
 export type SaveFrom = {
   on: Execs;
-  hold: SandboxHold;
   job: Job;
   context: ShellContext;
   shared: Shared;
@@ -142,7 +138,7 @@ export async function readSaved(
   start: string,
   printed: Printed,
 ): Promise<Saved> {
-  const { on, hold, context } = from;
+  const { on, context } = from;
   const base = from.shared.base!;
   const now = from.job.docs ? docsNow(from, from.docs) : null;
   const fresh = now?.wanted ?? { tree: new Map(), bytes: new Map() };
@@ -170,7 +166,7 @@ export async function readSaved(
   // with no other command running, nothing it started outlives it
   const alone = aloneIn(from.shared);
   if (alone) {
-    await fence(on, hold.keepAlivePid, hold.keepAliveStart);
+    await fence(on);
     from.fenced();
   }
   const { limits, bounds } = walkBounds(from.caps, base);
@@ -289,10 +285,6 @@ export function movedAtCommit(
     words: conflictWords([path], false),
   };
 }
-
-// the words a command stopped by another's recycle ends with
-export const RECYCLED =
-  "the sandbox was recycled while the command ran, so it saved nothing";
 
 // After a landed commit, or a conflict beside others, still in the
 // turn: the walked /knowledge put back to what the rows store, which

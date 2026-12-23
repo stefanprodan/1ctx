@@ -1,12 +1,10 @@
 // Copyright 2026 Stefan Prodan.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The sandboxes of one gateway, by root workspace: a chat's commands
-// and its subagents' share one. A sandbox is a cache of
-// the rows: any of them may be deleted between two commands and made
-// again, so every doubt (a mismatch, a clear, a lost gateway) deletes
-// rather than repairs. Deletes run in the background (deletes.ts) and
-// never block a command.
+// The sandboxes of one gateway, by root workspace: a chat's commands and
+// its subagents' share one. A sandbox is a cache of the rows, deletable
+// between two commands, so every doubt deletes rather than repairs.
+// Deletes (deletes.ts) run in the background and never block a command.
 
 import type { LeaseRow } from "../../shared/contracts/sandbox.ts";
 import type { ShellCall, ShellRepo, StoredBytes } from "../bash/index.ts";
@@ -85,8 +83,7 @@ export class Leases {
     this.net = new Network({
       ...deps,
       profileElsewhere: (id) => this.others().some((o) => o.holdsProfile(id)),
-      providerElsewhere: (name) =>
-        this.others().some((o) => o.holdsProvider(name)),
+      providerElsewhere: (n) => this.others().some((o) => o.holdsProvider(n)),
       globalPolicy: (set) => this.policy.seen(set),
       closed: () => this.closed,
     });
@@ -153,7 +150,7 @@ export class Leases {
     signal: AbortSignal,
   ): Promise<SandboxHold | "busy"> {
     try {
-      for (;;) {
+      for (let lost = 0; ; ) {
         const hold = await this.lease(call, deadline, signal);
         if (hold === "busy") return hold;
         const net = await configureInTurn(
@@ -164,7 +161,11 @@ export class Leases {
           deadline,
           signal,
         );
-        if (net !== "recycled") return net === "busy" ? net : hold;
+        // past the chat's own and the warm ones, a new one was lost too
+        if (net === "lost" && ++lost > this.deps.limits().sandboxWarm + 1)
+          throw new Error("the sandbox was lost while it was set up");
+        if (net === "ready") return hold;
+        if (net === "busy") return net;
       }
     } finally {
       // a pool held back while commands waited fills once none does

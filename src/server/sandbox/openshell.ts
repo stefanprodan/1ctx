@@ -40,6 +40,13 @@ const WORKSPACE = "default";
 const SCOPE = { selection: { case: "workspace" as const, value: WORKSPACE } };
 // the SDK's waits take a timeout too; the caller's signal ends them first
 const WAIT_SECONDS = 24 * 3600;
+// a sandbox in one of these loads no policy
+const ENDED: ReadonlySet<SandboxPhase> = new Set([
+  "error",
+  "stopped",
+  "deleting",
+  "gone",
+]);
 // how often a policy's load is asked: push delivery loads in about 60 ms
 const POLICY_POLL_MS = 50;
 
@@ -304,6 +311,9 @@ export function gatewayOver(transport: Transport, close: () => void): Gateway {
             `the sandbox policy did not load: ${status.revision.loadError}`,
           );
         }
+        const phase = await gateway.phase(name, signal);
+        if (ENDED.has(phase))
+          throw new SandboxUnavailable(`the sandbox is ${phase}`);
         await pause(POLICY_POLL_MS, signal);
       }
     },

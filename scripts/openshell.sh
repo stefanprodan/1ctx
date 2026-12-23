@@ -59,7 +59,7 @@ target() {
 }
 
 sha256() {
-  if command -v shasum >/dev/null; then shasum -a 256 "$1"; else sha256sum "$1"; fi |
+  if command -v shasum >/dev/null; then shasum -a 256 "$@"; else sha256sum "$@"; fi |
     cut -d' ' -f1
 }
 
@@ -86,8 +86,16 @@ pull() {
   done
 }
 
+# what a start takes: the binary, the certificates, the config and this
+# script, whose hash is in gateway.env. run() records it, so an install
+# whose restart never came still reads as changed the next time
+stamp() {
+  cat "$1/bin/version" "$1/tls/ca.crt" "$1/gateway.toml" "$1/gateway.env" |
+    sha256
+}
+
 install_() {
-  local dir=$1 port=$2 label=$3 changed=
+  local dir=$1 port=$2 label=$3
   if ! [[ $port =~ ^[0-9]+$ ]] || ((port == 0 || port + HEALTH_OFFSET >= 65536)); then
     fail "port must be between 1 and $((65535 - HEALTH_OFFSET))"
   fi
@@ -121,7 +129,6 @@ install_() {
     rm -rf "$tmp"
     trap - EXIT
     echo "$VERSION $t" >"$dir/bin/version"
-    changed=1
   fi
 
   # made once and kept: the client bundle 1ctx holds must keep matching
@@ -133,7 +140,6 @@ install_() {
       fail "generate-certs failed"
     chmod -R go-rwx "$dir/tls.new"
     mv "$dir/tls.new" "$dir/tls"
-    changed=1
   fi
 
   # Docker Desktop's socket, named so launchd's environment needs none
@@ -181,10 +187,9 @@ TOML
       rm -f "$dir/$file.new"
     else
       mv -f "$dir/$file.new" "$dir/$file"
-      changed=1
     fi
   done
-  [ -z "$changed" ] || echo changed
+  [ "$(stamp "$dir")" = "$(cat "$dir/started" 2>/dev/null)" ] || echo changed
 }
 
 # The gateway puts its driver's socket under the state folder, and a
@@ -220,6 +225,7 @@ run() {
   fi
   export XDG_STATE_HOME="$state" OPENSHELL_LOCAL_TLS_DIR="$dir/tls" \
     OPENSHELL_TELEMETRY_ENABLED=false
+  stamp "$dir" >"$dir/started"
   # the listeners as flags: they win over the file, and the metrics one
   # stays off. No config dir: a gateway.d beside the file is never merged
   # shellcheck disable=SC2153
@@ -352,7 +358,7 @@ PLIST
   cmp -s "$plist.new" "$plist" || changed=1
   mv -f "$plist.new" "$plist"
   if launchctl print "$domain/$LABEL" >/dev/null 2>&1; then
-    # an unchanged gateway keeps running: a restart drops every lease
+    # an unchanged gateway keeps running: a restart empties every sandbox
     if [ -z "$changed" ]; then
       wait_ "$dir" launchd
       return

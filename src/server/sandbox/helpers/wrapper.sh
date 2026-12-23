@@ -2,6 +2,7 @@
 #   bash --noprofile --norc -c <this> bash <cwd> <id> <on|off> <base>
 #     <python> <under> <docs 1|0> <max files> <limit> <limit words>
 #     <repo limit or -> <repo words> <open source>
+#     <proc> <keep pid> <keep start time>
 # with the command as its whole stdin, since the gateway refuses an
 # argument past 32 KiB and a heredoc that writes a file runs longer.
 # It forks nothing before the command: the final $PWD goes to
@@ -14,6 +15,18 @@
 # records live where the command writes, so they are hostile: the
 # command may replace them, or the functions this script calls, and the
 # server checks every record it reads.
+# A restarted container's trees are empty, so the command never starts
+# in one (exit 126, WRAPPER restarted): the keep-alive's start time,
+# read as fence.sh reads it, tells.
+builtin read -r -d '' __1ctx_s 2>/dev/null <"${14}/${15}/stat"
+builtin set -f
+__1ctx_s=(${__1ctx_s##*)})
+builtin set +f
+if [[ ${__1ctx_s[19]} != "${16}" ]]; then
+  builtin echo "WRAPPER restarted" >&2
+  builtin exit 126
+fi
+builtin unset __1ctx_s
 if [[ -e $4/$2.cwd || -L $4/$2.cwd || -e $4/$2.opened || -L $4/$2.opened ]]; then
   builtin echo "WRAPPER records exist" >&2
   builtin exit 126

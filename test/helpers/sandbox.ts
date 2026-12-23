@@ -7,6 +7,7 @@
 // with every sandbox in error, as a gateway killed mid-flight does.
 
 import { BINDS_COMMAND } from "../../src/server/sandbox/binds.ts";
+import { SandboxUnavailable } from "../../src/server/sandbox/gateway.ts";
 import type {
   Connect,
   CreateSpec,
@@ -94,8 +95,11 @@ export type FakeGateway = {
     labels: Record<string, string>,
     phase?: SandboxPhase,
   ): void;
-  // the keep-alive's start time each sandbox reports
+  // the keep-alive's start time each new sandbox reports
   started: string;
+  // every sandbox's container started again, as a quick graceful
+  // restart of the gateway leaves them: ready, their trees empty
+  restart(): void;
   // what the root check prints before its ok, as "missing /repos"
   rootProblems: string[];
   // the root checks run, by sandbox
@@ -178,6 +182,10 @@ export function fakeGateway(): FakeGateway {
       down = false;
       for (const box of fake.sandboxes.values()) box.phase = "error";
     },
+    restart() {
+      for (const [name, files] of fake.files)
+        if (fake.sandboxes.has(name)) files.restart(`${files.started}1`);
+    },
     seed(name, labels, phase = "ready") {
       fake.sandboxes.set(name, { phase, labels });
     },
@@ -221,6 +229,7 @@ export function fakeGateway(): FakeGateway {
       await enter("create", signal);
       fake.sandboxes.set(spec.name, { phase: "ready", labels: spec.labels });
       const files = new FakeFs();
+      files.started = fake.started;
       fake.files.set(spec.name, files);
       fake.onFiles?.(spec.name, files);
     },
@@ -233,6 +242,8 @@ export function fakeGateway(): FakeGateway {
     async *exec(request) {
       fake.execs.push(request);
       await enter("exec", request.signal);
+      if (fake.sandboxes.get(request.sandbox)?.phase === "error")
+        throw new SandboxUnavailable("sandbox is not ready");
       const keepAlive =
         request.command.join("\0") === KEEP_ALIVE_COMMAND.join("\0");
       if (keepAlive) {
@@ -244,7 +255,7 @@ export function fakeGateway(): FakeGateway {
         request.command.slice(0, -1).join("\0") ===
         START_TIME_COMMAND.join("\0");
       if (started) {
-        const stat = `${fake.pid} (sleep) S ${"0 ".repeat(18)}${fake.started} 0 0\n`;
+        const stat = `${fake.pid} (sleep) S ${"0 ".repeat(18)}${fake.files.get(request.sandbox)?.started ?? fake.started} 0 0\n`;
         yield { stream: "stdout", data: text(stat) };
         yield { exit: 0 };
         return;

@@ -189,7 +189,9 @@ sizes of when it was made. No limit of ours bounds its disk (below).
   `/dev/null`, `/dev/zero`, `/dev/random`, `/dev/tty`, `/dev/ptmx` and
   `/dev/pts` read-write, `/dev/urandom` and `/sys/fs/cgroup` read-only.
 - **A policy is loaded when the sandbox reports its version active,**
-  not when saved; a load error throws with its words.
+  not when saved; a load error throws with its words. The wait ends
+  after `READY_MS` (10 s), or at once when the sandbox failed, which is
+  replaced as a restarted one is.
 - **A gateway-global policy refuses every command,** since it replaces
   each sandbox's own. It is checked at start, after a restart and
   before each command's network (below); the lease stays. Once either
@@ -215,8 +217,15 @@ sizes of when it was made. No limit of ours bounds its disk (below).
   sandbox's turn (below), since its holders run at once; a recycle or
   a retire (a failed setup, a plan that differs) while a command waits
   for that turn sends it on to a fresh sandbox.
-- **The keep-alive's pid is read once at create,** by bash builtins
-  over `/proc`, and a sandbox without exactly one is never leased.
+- **The keep-alive's pid and start time are read once at create,** by
+  bash builtins over `/proc`, and a sandbox without exactly one is
+  never leased. They name the container that holds the base: one
+  started again keeps its name and `ready`, with empty trees. Each
+  acquire reads the start time again (one exec, about 7 ms, beside the
+  global policy's check) before a sandbox is given out, a warm one too. Another start time, or an exec the gateway answers `not ready`,
+  recycles it and the command leases again, at most `sandboxWarm` + 1
+  times. Every exec of a command that writes or reads the trees proves
+  it too (`docs/sandbox-commands.md`).
 - **The cap counts creating, warm, leased, idle and deleting
   sandboxes,** and stuck ones the gateway does not report in `error`,
   a retired manager's (below) included.
@@ -271,7 +280,10 @@ sizes of when it was made. No limit of ours bounds its disk (below).
   hourly sweep. It closes its client once no
   record is left and its providers' deletes ended; after a close a
   failed provider delete is not asked again.
-- **A gateway restart drops every lease** (`watch.ts`). A probe lists
+- **A gateway restart a probe saw drops every lease** (`watch.ts`). A
+  quick one, over between two probes, drops none: each sandbox is ready
+  again with empty trees, and goes when its next command, or one
+  running in it, proves its keep-alive (above). A probe lists
   the labelled sandboxes every 30 s: a failed probe marks the gateway
   lost, and the next that answers is a restart, and so is every ready
   sandbox (two at least) listed in `error`, since a crashed gateway

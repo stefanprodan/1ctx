@@ -6,7 +6,7 @@
 // and pid 1, and stops every other process of the workload's user.
 
 import type { Gateway } from "./gateway.ts";
-import { startTimeOf } from "./helpers.ts";
+import { type Keep, startTimeOf } from "./helpers.ts";
 import { KEEP_ALIVE, SANDBOX_ENV } from "./spec.ts";
 
 // the most of the script's output read
@@ -78,12 +78,13 @@ export const START_TIME_COMMAND = [
   "stat",
 ];
 
-export async function readStartTime(
+// null when the pid names no process
+async function startTime(
   gateway: Gateway,
   sandbox: string,
   pid: number,
   signal: AbortSignal,
-): Promise<string> {
+): Promise<string | null> {
   let code: number | null = null;
   let stdout = "";
   const decoder = new TextDecoder();
@@ -98,7 +99,27 @@ export async function readStartTime(
       stdout += decoder.decode(event.data, { stream: true });
     }
   }
-  const started = code === 0 ? startTimeOf(stdout) : null;
+  return code === 0 ? startTimeOf(stdout) : null;
+}
+
+export async function readStartTime(
+  gateway: Gateway,
+  sandbox: string,
+  pid: number,
+  signal: AbortSignal,
+): Promise<string> {
+  const started = await startTime(gateway, sandbox, pid, signal);
   if (started === null) throw new Error("no start time for the keep-alive");
   return started;
+}
+
+// the sandbox as it was made, not its container started again under the
+// same name with empty trees
+export async function sameKeepAlive(
+  gateway: Gateway,
+  sandbox: string,
+  keep: Keep,
+  signal: AbortSignal,
+): Promise<boolean> {
+  return (await startTime(gateway, sandbox, keep.pid, signal)) === keep.started;
 }

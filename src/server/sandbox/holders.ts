@@ -91,7 +91,7 @@ export async function configureInTurn(
   call: ShellCall,
   deadline: number,
   signal: AbortSignal,
-): Promise<"ready" | "recycled" | "busy"> {
+): Promise<"ready" | "recycled" | "lost" | "busy"> {
   const step = bounded(
     clock,
     deadline,

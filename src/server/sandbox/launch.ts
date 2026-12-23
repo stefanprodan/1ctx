@@ -9,7 +9,7 @@
 import type { CommandCredential, Job } from "../bash/index.ts";
 import { MAX_OPENS_PER_COMMAND } from "../bash/index.ts";
 import { Capped, drain, type Execs } from "./execs.ts";
-import { RECORDS_EXIST, wrapperArgv } from "./helpers.ts";
+import { RECORDS_EXIST, RESTARTED, wrapperArgv } from "./helpers.ts";
 import { keptText, outputBytes } from "./scrub.ts";
 import { SANDBOX_ENV } from "./spec.ts";
 
@@ -28,6 +28,8 @@ export type Launched = {
   error?: unknown;
   // the wrapper refused to start over a planted record
   refusedStart: boolean;
+  // the sandbox had restarted, so the command never ran
+  restarted: boolean;
 };
 
 export async function launch(
@@ -49,7 +51,7 @@ export async function launch(
     code = await drain(
       on.gateway.exec({
         sandbox: on.sandbox,
-        command: wrapperArgv({
+        command: wrapperArgv(on.keep, {
           cwd: start,
           id,
           open: open
@@ -74,15 +76,15 @@ export async function launch(
   } catch (thrown) {
     error = thrown;
   }
+  // the wrapper says nothing else before it refuses
+  const refused = (by: { code: number; line: string }) =>
+    code === by.code && stdout.size === 0 && stderr.text() === `${by.line}\n`;
   return {
     stdout: shown(stdout),
     stderr: shown(stderr),
     code,
     ...(code === null ? { error } : {}),
-    // the wrapper says nothing else before it refuses
-    refusedStart:
-      code === RECORDS_EXIST.code &&
-      stdout.size === 0 &&
-      stderr.text() === `${RECORDS_EXIST.line}\n`,
+    refusedStart: refused(RECORDS_EXIST),
+    restarted: refused(RESTARTED),
   };
 }
