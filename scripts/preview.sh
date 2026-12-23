@@ -193,6 +193,9 @@ sandbox_clean() {
     gw_sweep "$id"
   fi
   gw_stop
+  if [ -f "$GW/gateway.env" ]; then
+    scripts/openshell.sh forget "$HERE/$GW"
+  fi
   rm -rf "$GW"
 }
 

@@ -44,7 +44,7 @@ data kept on your server.
   which capabilities a chat or automation can use.
 - **Sandboxed commands.** Agents use a built-in shell with a virtual
   filesystem, or a Linux sandbox per chat on
-  [OpenShell](https://github.com/NVIDIA/OpenShell). They can call HTTP
+  [OpenShell](https://github.com/ai-openshell/openshell). They can call HTTP
   APIs with managed credentials.
 - **Repository context.** Mount GitHub and GitLab repositories read-only
   so agents can inspect code alongside the project's knowledge.

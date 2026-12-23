@@ -218,7 +218,7 @@ export function fakeGateway(): FakeGateway {
   const gateway: Gateway = {
     async health(signal) {
       await enter("health", signal);
-      return { healthy: true, version: "0.1.9" };
+      return { healthy: true, version: "0.1.12" };
     },
     async globalPolicy(signal) {
       await enter("globalPolicy", signal);

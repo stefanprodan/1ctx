@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# OpenShell's gateway beside 1ctx: the pinned release binary, its
-# certificates, its config and its state in one directory. The preview
-# runs it as a child process (scripts/preview.sh); staging copies this
-# file to the box and runs it as a LaunchAgent (scripts/staging.sh).
+# OpenShell's gateway beside 1ctx: the pinned release binaries (the
+# gateway and the Docker driver it launches), their certificates, config
+# and state in one directory. The preview runs it as
+# a child process (scripts/preview.sh); staging copies this file to the
+# box and runs it as a LaunchAgent (scripts/staging.sh).
 #
 #   openshell.sh docker                        fail unless Docker answers
-#   openshell.sh install <dir> <port> <label>  fetch and verify the binary, make the
+#   openshell.sh install <dir> <port> <label>  fetch and verify the binaries, make the
 #                                              certificates once, write the config;
 #                                              prints "changed" when a running gateway
 #                                              must restart to take it
 #   openshell.sh run <dir>                     the gateway in the foreground
 #   openshell.sh ports <dir>                   fail when another process holds a port
+#   openshell.sh forget <dir>                  remove what the gateway keeps outside it
 #   openshell.sh rotate <dir>                  the log moved to gateway.log.1
 #   openshell.sh wait <dir> [pid]              until healthy on our own pid; fails at
 #                                              once when the pid (or the LaunchAgent) exits
@@ -18,17 +20,23 @@
 #   openshell.sh launchd <dir> [changed]       (re)start the LaunchAgent, then wait
 set -euo pipefail
 
-VERSION=0.1.9
-# from the release's openshell-gateway-checksums-sha256.txt
+# the newest release with a Docker driver binary for these targets
+VERSION=0.1.12
+# from the release's openshell-gateway-checksums-sha256.txt, which holds
+# the gateway, and openshell-checksums-sha256.txt, which holds the driver
 sha_for() {
   case $1 in
-    aarch64-apple-darwin) echo b348a57b97dc755d6a668631d328dd03fa88dc1b3565f16a094c9c59a420c51a ;;
-    aarch64-unknown-linux-gnu) echo a41701c2dc7ac1aba13b0d48678dcb95090055aa42a2103b2ae712fb79338b1a ;;
-    x86_64-unknown-linux-gnu) echo c32085d64ccef037121c0e87bee1a57d6e886d77f77bb8b260cb08f0a6cce6a3 ;;
+    gateway-aarch64-apple-darwin) echo 5b38d9f77a8ed0eee448dea8d2266dae0f4bbc880f6769e7604bf595c93ef6cc ;;
+    gateway-aarch64-unknown-linux-gnu) echo bff0f1361bcf15a30f87785aff6ae8882ed9a087662b0a57edb7fd008fdc1599 ;;
+    gateway-x86_64-unknown-linux-gnu) echo 7bc66d05fce1f374f5d1b3a03b85ffb3feeb89a90c3caec60fed597b7577b6b5 ;;
+    driver-docker-aarch64-apple-darwin) echo 30d916b71fd0aac722815693044cd97f6a4ed624d4dd8e75bc9c26d401ea5ca7 ;;
+    driver-docker-aarch64-unknown-linux-gnu) echo 4e9e7d5cf543296038d632f5d9b785417246a631b7d93c766fc61215632632de ;;
+    driver-docker-x86_64-unknown-linux-gnu) echo ac78851c1913aebde0fa952266f8cdd77515b67941ed3abaa165e81fd4733efc ;;
     *) return 1 ;;
   esac
 }
-RELEASES=https://github.com/NVIDIA/OpenShell/releases/download
+RELEASES=https://github.com/ai-openshell/openshell/releases/download
+IMAGES=quay.io/ai-openshell
 LABEL=dev.1ctx.openshell
 # a gateway on port P serves its unauthenticated health on P + 10000, so
 # two previews on two ports never share one
@@ -60,6 +68,24 @@ docker_up() {
   docker info >/dev/null 2>&1 || fail "Docker is not running; start Docker Desktop"
 }
 
+docker_host() {
+  docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true
+}
+
+# The driver pulls these at its first start, before the gateway is
+# healthy, so they are here before a running gateway stops. The given
+# folder stands in for Docker's config: over ssh its credential helper
+# cannot reach the keychain, and the images are public.
+pull() {
+  local host image
+  host=$(docker_host)
+  for image in "$IMAGES/supervisor:$VERSION" "$IMAGES/sandbox:$VERSION"; do
+    docker image inspect "$image" >/dev/null 2>&1 ||
+      DOCKER_CONFIG=$1 DOCKER_HOST=$host docker pull -q "$image" >/dev/null ||
+      fail "could not pull $image"
+  done
+}
+
 # what a start takes: the binary, the certificates, the config and this
 # script, whose hash is in gateway.env. run() records it, so an install
 # whose restart never came still reads as changed the next time
@@ -73,27 +99,33 @@ install_() {
   if ! [[ $port =~ ^[0-9]+$ ]] || ((port == 0 || port + HEALTH_OFFSET >= 65536)); then
     fail "port must be between 1 and $((65535 - HEALTH_OFFSET))"
   fi
-  local t sha
+  local t
   t=$(target)
-  sha=$(sha_for "$t")
   mkdir -p "$dir/bin" "$dir/state"
   chmod 700 "$dir"
 
   if [ "$(cat "$dir/bin/version" 2>/dev/null)" != "$VERSION $t" ]; then
-    local name=openshell-gateway-$t.tar.gz tmp
+    local tmp name sha bin
     tmp=$(mktemp -d "$dir/fetch.XXXXXX")
     # a global, since the local is gone when the trap runs; read there,
     # never pasted into the trap's source
     FETCH_TMP=$tmp
     trap 'rm -rf "$FETCH_TMP"' EXIT
-    curl -fsSL --retry 2 -o "$tmp/$name" "$RELEASES/v$VERSION/$name" ||
-      fail "could not download $name"
-    [ "$(sha256 "$tmp/$name")" = "$sha" ] ||
-      fail "$name does not match its pinned sha256"
-    tar -xzf "$tmp/$name" -C "$tmp" openshell-gateway
-    # renamed over, never written in place: a running gateway keeps its
-    # open file until it restarts
-    mv -f "$tmp/openshell-gateway" "$dir/bin/openshell-gateway"
+    for bin in gateway driver-docker; do
+      name=openshell-$bin-$t.tar.gz
+      sha=$(sha_for "$bin-$t")
+      curl -fsSL --retry 2 -o "$tmp/$name" "$RELEASES/v$VERSION/$name" ||
+        fail "could not download $name"
+      [ "$(sha256 "$tmp/$name")" = "$sha" ] ||
+        fail "$name does not match its pinned sha256"
+      tar -xzf "$tmp/$name" -C "$tmp" "openshell-$bin"
+    done
+    pull "$tmp"
+    # both verified before either is renamed over, never written in place:
+    # a running gateway keeps its open files until it restarts
+    for bin in gateway driver-docker; do
+      mv -f "$tmp/openshell-$bin" "$dir/bin/openshell-$bin"
+    done
     rm -rf "$tmp"
     trap - EXIT
     echo "$VERSION $t" >"$dir/bin/version"
@@ -111,8 +143,8 @@ install_() {
   fi
 
   # Docker Desktop's socket, named so launchd's environment needs none
-  local socket=
-  socket=$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)
+  local socket
+  socket=$(docker_host)
   case $socket in
     unix://*) socket="socket_path = \"${socket#unix://}\"" ;;
     *) socket= ;;
@@ -122,14 +154,17 @@ install_() {
   # container's own, so it calls back by host.openshell.internal. Bind
   # mounts and no resource admission are for the repositories' binds;
   # push delivery loads a policy in milliseconds where polling takes
-  # seconds. The label is the instance's own, so another gateway on this
-  # Docker never kills our supervisors, nor ours its.
+  # seconds. driver_dir is searched before the host's libexec folders, so
+  # another OpenShell's driver is never launched. The label is the
+  # instance's own, so another gateway on this Docker never kills our
+  # supervisors, nor ours its.
   cat >"$dir/gateway.toml.new" <<TOML
 [openshell]
 version = 2
 
 [openshell.gateway]
 compute_driver = "docker"
+driver_dir = "$dir/bin"
 config_delivery_mode = "push"
 
 [openshell.drivers.docker]
@@ -157,13 +192,42 @@ TOML
   [ "$(stamp "$dir")" = "$(cat "$dir/started" 2>/dev/null)" ] || echo changed
 }
 
+# The gateway puts its driver's socket under the state folder, and a
+# checkout's path leaves no room for it. A link in the user's cache, one
+# per port, stands in for the folder then; never one in a temporary
+# folder, which the system empties under a running gateway.
+DRIVER_SOCKET=/openshell/run/docker/XXXXXX/driver.sock
+SOCKET_MAX=103 # bytes in a socket's path on macOS; Linux has 107
+# shellcheck disable=SC2153
+state_link() { echo "$HOME/.cache/1ctx/openshell-$PORT"; }
+
+# before the directory goes, its gateway stopped
+forget() {
+  # shellcheck disable=SC1091
+  . "$1/gateway.env"
+  local link
+  link=$(state_link)
+  if [ "$(readlink "$link")" = "$1/state" ]; then rm -f "$link"; fi
+}
+
 run() {
   local dir=$1
   # shellcheck disable=SC1091
   . "$dir/gateway.env"
   cd "$dir"
-  export XDG_STATE_HOME="$dir/state" OPENSHELL_LOCAL_TLS_DIR="$dir/tls" \
-    OPENSHELL_TELEMETRY_ENABLED=false
+  local state link
+  state=$dir/state
+  if ((${#state} + ${#DRIVER_SOCKET} > SOCKET_MAX)); then
+    link=$(state_link)
+    mkdir -p "$(dirname "$link")"
+    ln -sfn "$state" "$link"
+    state=$link
+  fi
+  # an empty config dir: a gateway.d beside the file is never merged. By
+  # its variable, since this script may start a gateway older than the
+  # flag, one whose upgrade was cut short
+  export XDG_STATE_HOME="$state" OPENSHELL_LOCAL_TLS_DIR="$dir/tls" \
+    OPENSHELL_GATEWAY_CONFIG_DIR="" OPENSHELL_TELEMETRY_ENABLED=false
   stamp "$dir" >"$dir/started"
   # the listeners as flags: they win over the file, and the metrics one
   # stays off
@@ -329,9 +393,10 @@ case ${1:-} in
   install) install_ "${2:?dir}" "${3:?port}" "${4:?label}" ;;
   run) run "${2:?dir}" ;;
   ports) ports "${2:?dir}" ;;
+  forget) forget "${2:?dir}" ;;
   rotate) rotate "${2:?dir}" ;;
   wait) wait_ "${2:?dir}" "${3:-}" ;;
   bundle) bundle "${2:?dir}" "${3:?secrets dir}" ;;
   launchd) launchd "${2:?dir}" "${3:-}" ;;
-  *) fail "usage: openshell.sh docker|install|run|ports|rotate|wait|bundle|launchd" ;;
+  *) fail "usage: openshell.sh docker|install|run|ports|forget|rotate|wait|bundle|launchd" ;;
 esac

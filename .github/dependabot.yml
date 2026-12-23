@@ -20,6 +20,9 @@ updates:
     cooldown:
       default-days: 1
     versioning-strategy: increase
+    ignore:
+      # moves with the gateway's version in scripts/openshell.sh
+      - dependency-name: "@ai-openshell/sdk"
     groups:
       dev:
         patterns:

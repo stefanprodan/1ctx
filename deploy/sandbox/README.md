@@ -1,7 +1,7 @@
 # 1ctx sandbox shell images
 
 When the sandbox shell is on, 1ctx runs each chat's bash commands in an
-[OpenShell](https://github.com/NVIDIA/OpenShell) sandbox, a container
+[OpenShell](https://github.com/ai-openshell/openshell) sandbox, a container
 started from one of these images. The server picks the image by the
 variant an admin chose for the instance or the project (`python`, `bun`,
 `go` or `rust`), at the version of the release it runs, unless the admin
