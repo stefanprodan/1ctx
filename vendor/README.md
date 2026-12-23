@@ -135,7 +135,9 @@ it beyond the exports of `network-exports`.
 suite under `bun test`, which accepts vitest's imports, with
 `src/vitest-setup.ts` preloaded. Every file runs in a fresh global
 (`--isolate`), so static state such as `ReadWriteFs`'s mutation queue
-or a module mock never crosses files. Locally the files run one by one;
+or a module mock never crosses files. `scripts/vendor-timing.ts` takes
+the time out of upstream's elapsed time limits, which a busy machine
+misses with nothing wrong. Locally the files run one by one;
 CI's `vendor-test` job passes `ARGS=--parallel`, a process per worker. Some
 tests fail upstream under Bun as well:
 

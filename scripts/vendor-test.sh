@@ -49,7 +49,8 @@ expected() {
 # one run of the suite: its counts printed, its failures and load errors
 # in $LOG.now
 run() {
-  bun test --isolate --preload ./src/vitest-setup.ts "$@" src >"$LOG" 2>&1 || true
+  bun test --isolate --preload ../../scripts/vendor-timing.ts \
+    --preload ./src/vitest-setup.ts "$@" src >"$LOG" 2>&1 || true
   grep -E '^ *[0-9]+ (pass|skip|fail|errors?)$' "$LOG" | tr -s ' ' || true
 
   if ! grep -qE '^ *[0-9]+ pass$' "$LOG"; then
