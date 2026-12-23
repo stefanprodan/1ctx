@@ -148,6 +148,10 @@ tests fail upstream under Bun as well:
   `ReadWriteFs` is never read;
 - one test of that box: Bun words one blocked global otherwise.
 
+The tests under a `runIf` on `module.registerHooks`, which Bun lacks, are
+skipped and not in the list, so three files of `src/security` and
+`src/commands` run none.
+
 Others fail because of the trim: the removed commands, the documents
 and the fixtures; `defense-in-depth-trusted-settlement.test.ts` needs
 the worker bridge we removed, and `python3.cancelled-load.test.ts`
