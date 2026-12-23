@@ -79,7 +79,8 @@ finish() {
   local code=$?
   trap - EXIT
   trap '' HUP INT TERM
-  serving || "$bin" service start || code=1
+  # restart waits for a stop cut short, whose server still drains
+  "$bin" service restart || code=1
   exit "$code"
 }
 # a box that had no id has no lease either

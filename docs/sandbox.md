@@ -222,7 +222,8 @@ sizes of when it was made. No limit of ours bounds its disk (below).
   never leased. They name the container that holds the base: one
   started again keeps its name and `ready`, with empty trees. Each
   acquire reads the start time again (one exec, about 7 ms, beside the
-  global policy's check) before a sandbox is given out, a warm one too. Another start time, or an exec the gateway answers `not ready`,
+  global policy's check) before a sandbox is given out, a warm one too.
+  Another start time, or an exec the gateway answers `not ready`,
   recycles it and the command leases again, at most `sandboxWarm` + 1
   times. Every exec of a command that writes or reads the trees proves
   it too (`docs/sandbox-commands.md`).
