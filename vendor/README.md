@@ -181,7 +181,9 @@ connector-hook rejection checks outside the upstream tree.
 the first error line of every test file that failed to load, since
 such a file runs none of its tests, or `unhandled error` when bun
 printed none, and `(errors) N`, bun's count of them, since one message
-can stand for several files. The lines name no file of their own:
+can stand for several files. `(failures) N` is bun's count of failed
+tests: a crashed worker prints no line of its own, and a failing hook
+prints an unnamed one the list may already hold. The lines name no file:
 `--parallel` prints them apart from it. A run also fails when bun's
 count differs from the errors in its log. It is recorded on Linux as a
 user other than root, and the same list holds on macOS. The run fails
