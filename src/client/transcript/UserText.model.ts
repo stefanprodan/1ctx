@@ -9,8 +9,7 @@
 // runs to the end.
 
 export type UserPart =
-  | { kind: "text"; text: string }
-  | { kind: "code"; text: string; lang: string };
+  { kind: "text"; text: string } | { kind: "code"; text: string; lang: string };
 
 const OPEN = /^( {0,3})(`{3,})([^`]*)$/;
 const CLOSE = /^ {0,3}(`{3,})[ \t]*$/;

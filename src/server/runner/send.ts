@@ -78,19 +78,12 @@ export type Budget = {
 };
 
 export type CapReason =
-  | "tool_limit"
-  | "token_limit"
-  | "context_limit"
-  | "tool_loop";
+  "tool_limit" | "token_limit" | "context_limit" | "tool_loop";
 
 // the phase of a send: talking to the provider, running a round's
 // tools with no row streaming, or ended
 export type SendPhase =
-  | "provider"
-  | "tools"
-  | "attention"
-  | "memory"
-  | "terminal";
+  "provider" | "tools" | "attention" | "memory" | "terminal";
 
 export type SendOp = "message" | "regenerate" | "compact" | "run";
 

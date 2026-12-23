@@ -34,13 +34,7 @@ import {
 } from "./walk.ts";
 
 export type Step =
-  | "push"
-  | "command"
-  | "fence"
-  | "walk"
-  | "pull"
-  | "check"
-  | "records";
+  "push" | "command" | "fence" | "walk" | "pull" | "check" | "records";
 
 // a step that did not end as it must; reason is a closed word for the log
 export class StepFailure extends Error {

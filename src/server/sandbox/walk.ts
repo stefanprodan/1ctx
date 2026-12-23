@@ -65,8 +65,7 @@ export type WalkMoved = Pick<WalkEntry, "path" | "escaped" | "unicode"> & {
 };
 
 export type WalkResult =
-  | { ok: true; entries: WalkEntry[]; moved: WalkMoved[] }
-  | WalkFailure;
+  { ok: true; entries: WalkEntry[]; moved: WalkMoved[] } | WalkFailure;
 
 const ENTRY =
   /^([dflo]) ([0-7]{1,5}) (0|[1-9][0-9]{0,15}) ([1-9][0-9]{0,9}) (-|[0-9a-f]{64}) (\S+)$/;

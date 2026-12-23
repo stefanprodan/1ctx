@@ -30,12 +30,7 @@ const ALL_METHODS: HttpMethod[] = [
 
 // why a credential signs nothing in this command
 export type Refusal =
-  | "off"
-  | "writes"
-  | "missing"
-  | "unusable"
-  | "deleted"
-  | "changed";
+  "off" | "writes" | "missing" | "unusable" | "deleted" | "changed";
 
 // one credential of the send as a command sees it: the key read for this
 // command, or why it signs nothing. The key rides here and nowhere else

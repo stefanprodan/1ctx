@@ -91,8 +91,7 @@ export const refetches = (before: RepoFields, after: RepoFields): boolean =>
 export type RepoHeader = { name: string; value: string; prefix: string };
 
 export type RepoAuth =
-  | { ok: true; header: RepoHeader | null }
-  | { ok: false; error: "no access" };
+  { ok: true; header: RepoHeader | null } | { ok: false; error: "no access" };
 
 // at each lookup: the key read now, sent only under the repository's API
 // base; both hosts' APIs take a token as a bearer

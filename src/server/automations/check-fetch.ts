@@ -80,9 +80,7 @@ export type NewAnswer = {
 };
 
 export type CheckAnswer =
-  | { result: CheckQuiet }
-  | { result: CheckFailure }
-  | NewAnswer;
+  { result: CheckQuiet } | { result: CheckFailure } | NewAnswer;
 
 // scope is where the key may go; null for an unsigned check
 export type Signing = {

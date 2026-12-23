@@ -17,8 +17,7 @@ export const NO_IMAGE_DATA: ImageData = () => null;
 // a part's bytes as the wires take them, or its removed line when the
 // budget freed them after the history was read
 export type LoadedImage =
-  | { mediaType: string; data: string }
-  | { line: string };
+  { mediaType: string; data: string } | { line: string };
 
 export function loadImage(image: ImagePart, read: ImageData): LoadedImage {
   const bytes = read(image.id);

@@ -20,8 +20,7 @@ export type KeyPort = {
 };
 
 export type KeyRead =
-  | { ok: true; key: string }
-  | { ok: false; reason: Exclude<KeyState, "ok"> };
+  { ok: true; key: string } | { ok: false; reason: Exclude<KeyState, "ok"> };
 
 export function readKey(port: KeyPort, name: string): KeyRead {
   const value = port.read(name);
