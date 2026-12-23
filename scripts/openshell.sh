@@ -223,14 +223,16 @@ run() {
     ln -sfn "$state" "$link"
     state=$link
   fi
+  # an empty config dir: a gateway.d beside the file is never merged. By
+  # its variable, since this script may start a gateway older than the
+  # flag, one whose upgrade was cut short
   export XDG_STATE_HOME="$state" OPENSHELL_LOCAL_TLS_DIR="$dir/tls" \
-    OPENSHELL_TELEMETRY_ENABLED=false
+    OPENSHELL_GATEWAY_CONFIG_DIR="" OPENSHELL_TELEMETRY_ENABLED=false
   stamp "$dir" >"$dir/started"
   # the listeners as flags: they win over the file, and the metrics one
-  # stays off. No config dir: a gateway.d beside the file is never merged
+  # stays off
   # shellcheck disable=SC2153
   exec "$dir/bin/openshell-gateway" --config "$dir/gateway.toml" \
-    --config-dir "" \
     --bind-address 127.0.0.1 --port "$PORT" --health-port "$HEALTH_PORT" \
     --metrics-port 0
 }
