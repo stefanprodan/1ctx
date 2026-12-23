@@ -110,15 +110,20 @@ gateway add`.
   command and keeps its pid file and directory. A new database under a
   kept gateway sweeps the old instance's sandboxes before the label
   changes.
-- **Staging: `STAGING_SANDBOX=1` in `scripts/staging.env`** makes
-  `make staging-deploy` install it under `~/.1ctx/openshell` as the
+- **Staging: `STAGING_SANDBOX=1` in `scripts/staging.env`** makes `make
+  staging-deploy` install it under `~/.1ctx/openshell` as the
   LaunchAgent `dev.1ctx.openshell` (`STAGING_GATEWAY_PORT`, 17671),
-  before the server's restart and checked healthy; on a box whose
-  server has not made its instance id yet, right after, waiting up to
-  30 s for the id. An unchanged gateway is never restarted, since a
-  restart drops every lease; a changed config, binary or script is. The
-  deploy copies the bundle into `~/.1ctx/secrets`; the shell is turned
-  on in the admin page or a `Sandbox` document.
+  before the server's restart and checked healthy; on a box whose server
+  has not made its instance id yet, right after, waiting up to 30 s for
+  the id. An unchanged gateway is never restarted, since a restart
+  empties every sandbox (`docs/sandbox.md`); a changed config, binary or
+  script is, by what its last start recorded (`started`), so a deploy
+  cut before the restart restarts it the next time. The service stops
+  first, with its drain, so no command runs across that restart, and
+  starts again on the binary in place however the step ends, a dropped
+  connection included; the deploy then swaps the binary and restarts it
+  as always. The deploy copies the bundle into `~/.1ctx/secrets`; the
+  shell is turned on in the admin page or a `Sandbox` document.
 - **Docker Compose:** a gateway service beside the server, not built
   yet.
 - **Kubernetes:** OpenShell's own Helm chart as a prerequisite, not
