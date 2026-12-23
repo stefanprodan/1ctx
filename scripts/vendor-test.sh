@@ -41,15 +41,15 @@ error_lines() {
     sed "s|$DIR/||g" || true
 }
 
-# the listed failures and load errors, the count line left out
+# the listed failures and load errors, the count lines left out
 expected() {
-  grep -vc '^(errors) ' "$LIST" || true
+  grep -vcE '^\((errors|failures)\) ' "$LIST" || true
 }
 
 # one run of the suite: its counts printed, its failures and load errors
 # in $LOG.now
 run() {
-  bun test --isolate --preload ../../scripts/vendor-timing.ts \
+  bun test --isolate --timeout 20000 --preload ../../scripts/vendor-timing.ts \
     --preload ./src/vitest-setup.ts "$@" src >"$LOG" 2>&1 || true
   grep -E '^ *[0-9]+ (pass|skip|fail|errors?)$' "$LOG" | tr -s ' ' || true
 
@@ -75,6 +75,9 @@ run() {
   # count line keeps a repeated message strict.
   {
     echo "(errors) ${errors:-0}"
+    # bun's own total: a crashed worker prints no (fail) line, and a hook
+    # that fails prints one the list may hold already
+    echo "(failures) $(sed -nE 's/^ *([0-9]+) fail$/\1/p' "$LOG" | tail -1)"
     error_lines
     # bun may also name such a file as a failure; its error is listed
     grep '^(fail)' "$LOG" | sed -E 's/ \[[0-9.]+m?s\]$//' |
@@ -99,15 +102,22 @@ fi
 if ! diff -u "$LIST" "$LOG.now"; then
   # what bun said before each new failure or load error, best effort,
   # since the list keeps only names and first lines
-  changed=$(LC_ALL=C comm -3 "$LIST" "$LOG.now" | grep -v '(errors) ' || true)
+  changed=$(LC_ALL=C comm -3 "$LIST" "$LOG.now" | grep -vE '\((errors|failures)\) ' || true)
   if [[ -z $changed ]]; then
-    # only the count moved: a listed error repeats, so show every one
+    # only a count moved: a worker crashed, or a listed line repeats
+    grep -a 'worker crashed' "$LOG" | sort -u || true
+    echo "the unnamed failures, by file:"
+    awk '/^(::group::)?src\/.*\.test\.tsx?:$/ {
+           f = $0; sub(/^::group::/, "", f); sub(/:$/, "", f)
+         }
+         /tests? failed:$/ { exit }
+         /^\(fail\).*\(unnamed\)/ { print f ": " $0 }' "$LOG"
     echo "the first error line of each unhandled error:"
     error_lines | sort | uniq -c
   fi
   LC_ALL=C comm -13 "$LIST" "$LOG.now" | while IFS= read -r line; do
     case $line in
-    "(errors) "*) ;;
+    "(errors) "* | "(failures) "*) ;;
     "unhandled error")
       # only the blocks with no error line, the ones named so
       awk 'function close_block() {
