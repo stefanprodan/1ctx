@@ -24,9 +24,9 @@ const ENDPOINT = "https://gateway.test:17670";
 const sandbox = (spec: Record<string, unknown>, name = "sandbox") =>
   object("Sandbox", name, spec);
 
-async function run(
-  body: (app: TestApp, apply: typeof applied) => Promise<void>,
-) {
+type Apply = (...objects: ReturnType<typeof object>[]) => Promise<string[]>;
+
+async function run(body: (app: TestApp, apply: Apply) => Promise<void>) {
   const app = await testApp({ activate: false, secrets: KEYS });
   try {
     await body(app, applied);

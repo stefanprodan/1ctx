@@ -54,6 +54,8 @@ in `docs/sandbox-network.md`.
   recycles.
 - **An exec the gateway answers `sandbox is not ready` or unavailable**
   calls the leases' `sandboxFailed()` (never awaited), then recycles.
+  After the command's exit the answer keeps its output and exit code
+  and saves nothing, so no agent runs a finished command again.
 - **After the command, in the sandbox's turn, the fence, then a
   complete walk.** The fence runs only when no other command holds the
   sandbox, since it stops every process of the uid; a command that ends

@@ -569,9 +569,27 @@ describe("records, kept reads, put-back frames and a lost sandbox", () => {
     const limit = setup();
     limit.fake.onFiles = (_, fs) => fs.broken.set("fence", "unavailable");
     const ran = await limit.run(ROWS, { exit: 126 });
-    expect(ran.settled).toMatchObject({ ok: false, cause: "error" });
+    expect(answerOf(ran.settled)).toMatchObject({ exitCode: 126 });
     expect(ran.failed.count).toBe(1);
     ran.settle({ landed: false, why: "skipped" });
+  });
+
+  test("a sandbox gone after the command's exit still answers what it printed", async () => {
+    for (const step of ["fence", "walk", "pull"] as const) {
+      const t = setup();
+      t.fake.onFiles = (_, fs) => fs.broken.set(step, "unavailable");
+      const ran = await t.run(ROWS, ({ fs }) => {
+        fs.write("/knowledge/a.md", "changed");
+        return { stdout: "built" };
+      });
+      const answer = answerOf(ran.settled);
+      expect(answer).toMatchObject({ stdout: "built", exitCode: 0 });
+      expect(answer.changes).toBeNull();
+      expect(answer.refused).toContain("lost after the command ended");
+      expect(ran.failed.count).toBe(1);
+      ran.settle({ landed: false, why: "skipped" });
+      expect(await t.settled(ran.hold)).not.toBe("idle");
+    }
   });
 });
 

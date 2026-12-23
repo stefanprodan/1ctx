@@ -76,7 +76,9 @@ run() {
   {
     echo "(errors) ${errors:-0}"
     error_lines
-    grep '^(fail)' "$LOG" | sed -E 's/ \[[0-9.]+m?s\]$//' || true
+    # bun may also name such a file as a failure; its error is listed
+    grep '^(fail)' "$LOG" | sed -E 's/ \[[0-9.]+m?s\]$//' |
+      grep -vE '^\(fail\) src/[^ ]+\.test\.tsx?$' || true
   } | LC_ALL=C sort -u >"$LOG.now"
 }
 

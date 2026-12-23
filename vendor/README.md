@@ -148,31 +148,30 @@ tests fail upstream under Bun as well:
   `fs.promises.open` makes a `FinalizationRegistry`, which the
   defense-in-depth box refuses, so a script run by `source` from
   `ReadWriteFs` is never read;
-- one test of that box: Bun words one blocked global otherwise;
-- the files that call `describe.runIf` or `it.runIf`, missing in Bun's
-  vitest, which load none of their tests, or only those before the call.
+- one test of that box: Bun words one blocked global otherwise.
 
-Others fail because of the trim: the removed commands, the documents
+The tests under a `runIf` on `module.registerHooks`, which Bun lacks, are
+skipped and not in the list, so three files of `src/security` run none.
+
+Other tests fail because of the trim: the removed commands, the documents
 and the fixtures; `defense-in-depth-trusted-settlement.test.ts` needs
 the worker bridge we removed, and `python3.cancelled-load.test.ts`
 went with python3. The fuzzers in `src/security/fuzzing` need `fast-check`,
-two lifecycle tests, the two canary tests of the global surface and the
+the lifecycle tests, the `WorkerDefenseInDepth` fuzz, the two canary tests of the global surface and the
 two module accessor suites `tsx`, and the browser builds `esbuild`,
 which we do not install. The hygiene suites, `catch-hygiene.test.ts` and
 `prototype-lookup-hygiene.test.ts`, parse the source with TypeScript's
 JavaScript API, which our TypeScript 7 has not: a sync runs them by hand
 against a TypeScript 5 (step 7). The module accessor suites run on
-Bun as `test/vendor/just-bash/module-accessors.test.ts`. Bun's vitest
-lacks `vi.stubGlobal` and `vi.stubEnv`; `src/vitest-setup.ts` adds them
-with vitest's meaning, so the tests that stub `Buffer`, `fetch` or a
-variable run. Some of upstream's diff tests expect what GNU
+Bun as `test/vendor/just-bash/module-accessors.test.ts`. Some of upstream's diff tests expect what GNU
 diffutils 3.12 does not answer, such as headers without the file's
 time and exit 1 for an unknown option, and some of find's a path
 unquoted where GNU findutils 4.11 quotes it.
 
 The network browser build test needs esbuild; the DNS guarded-path
-suite needs `vi.resetModules`, missing in Bun's vitest. Both fail
-before their tests run. The tests that depend on the machine, real DNS
+suite and the `TB3 fuzz: DNS resolution` tests need their mock of
+`node:dns/promises` to reach the `guarded-fetch` package, which Bun does
+not do. All fail before their tests run. The tests that depend on the machine, real DNS
 and the platform's `realpath`, are skipped where they would differ
 (the `suite-platform` entry).
 `test/vendor/just-bash/network.test.ts` keeps the two deprecated
@@ -295,7 +294,7 @@ no generated stubs. We have not changed its code.
 | Tag | `v0.1.9` |
 | Kept as | a plain copy: `src/`, `package.json`, `README.md`, `tsconfig.json` and its `.license`, the protos in `proto/`, the stubs in `src/gen/`, our `buf.gen.yaml` |
 | Resolved by | the `openshell-sdk` and `openshell-sdk/raw` entries of `paths` in `tsconfig.json`, pointing at `src/index.ts` and `src/raw.ts` |
-| Its packages | `@bufbuild/protobuf` 2.12.1, `@connectrpc/connect` 2.1.2 and `@connectrpc/connect-node` 2.1.2, pinned devDependencies in our `package.json`; `@bufbuild/buf` 1.71.0 and `@bufbuild/protoc-gen-es` 2.12.1 only regenerate the stubs |
+| Its packages | `@bufbuild/protobuf`, `@connectrpc/connect` and `@connectrpc/connect-node`, pinned devDependencies in our `package.json`; `@bufbuild/buf` and `@bufbuild/protoc-gen-es` only regenerate the stubs |
 
 Only `src/server/sandbox/` imports `openshell-sdk` or its three
 packages: `PACKAGE_OWNERS` in `test/structure.ts` holds it, with the

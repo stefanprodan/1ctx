@@ -1,4 +1,4 @@
-(errors) 16
+(errors) 11
 (fail) (unnamed)
 (fail) AGENTS.npm.md Bash examples > should execute bash examples without errors
 (fail) AGENTS.npm.md Bash examples > should have bash code blocks
@@ -13,10 +13,8 @@
 (fail) Documentation TypeScript examples > should have valid TypeScript syntax in all examples
 (fail) InMemoryFs Security - Symlink Handling > symlink + write operations > should overwrite symlink with file on appendFile
 (fail) InMemoryFs Security - Symlink Handling > symlink + write operations > should overwrite symlink with file on writeFile
-(fail) OverlayFs Security - Path Traversal Prevention > directory traversal via operations > should not allow mkdir outside root
 (fail) Python/SQLite Information Disclosure > python3 sys.path should not expose host or Node internal paths
 (fail) README validation > command list completeness > should list all registered commands
-(fail) ReadWriteFs > rm > should not throw with force option for non-existent files
 (fail) ReadWriteFs hard-link containment through shell operations > contains append redirection
 (fail) ReadWriteFs hard-link containment through shell operations > contains chmod metadata mutation
 (fail) ReadWriteFs hard-link containment through shell operations > contains file-descriptor redirection
@@ -24,6 +22,7 @@
 (fail) ReadWriteFs hard-link containment through shell operations > contains tee overwrite
 (fail) ReadWriteFs hard-link containment through shell operations > contains touch metadata mutation
 (fail) ReadWriteFs hard-link containment through shell operations > creates new files while defense-in-depth is active
+(fail) Structured Fuzzing: Defense-in-Depth & Information Disclosure > Generator 2: DefenseInDepthBox Adversarial Escape & Mutation Matrix > enforces descriptor-mutation, Error.prepareStackTrace, and process.* parity in WorkerDefenseInDepth
 (fail) Structured Fuzzing: Defense-in-Depth & Information Disclosure > Generator 3: Seeded Concurrent Trusted Host + Untrusted Bash Interleaving Fuzzer > preserves active defense context and sanitizes errors across nested shells
 (fail) Structured Fuzzing: File-Mutating Commands, Unicode NFC/NFD, & APFS Case-Folding > Generator 1: File-Mutating Bash Commands × All FS Backends Security Matrix > confines sed -i, tee, cp, mv, ln, rm, mkdir, mktemp, chmod -R, touch, find, du, and tree across all backends
 (fail) TB3 fuzz: DNS resolution, rebinding, mixed A/AAAA, and concurrent isolation > (unnamed)
@@ -228,9 +227,6 @@
 (fail) yq format strings > edge cases > @csv on non-array returns null
 (fail) yq format strings > edge cases > @csv with null values
 (fail) yq format strings > edge cases > @sh on non-string returns null
-TypeError: describe.runIf is not a function. (In 'describe.runIf(typeof nodeModule.registerHooks === "function")', 'describe.runIf' is undefined)
-TypeError: it.runIf is not a function. (In 'it.runIf(supportsContextualImportHooks)', 'it.runIf' is undefined)
-TypeError: it.runIf is not a function. (In 'it.runIf(typeof nodeModule.registerHooks === "function")', 'it.runIf' is undefined)
 error: Cannot find package 'esbuild' from 'src/worker-lifecycle.browser-build.test.ts'
 error: Cannot find package 'fast-check' from 'src/security/fuzzing/__tests__/fuzz-coverage.test.ts'
 error: Cannot find package 'fast-check' from 'src/security/fuzzing/__tests__/fuzz-dos.test.ts'
