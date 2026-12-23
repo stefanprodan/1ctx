@@ -57,6 +57,8 @@ function lostExec(step: Step, error: unknown): StepFailure {
 
 // the words a refused read back saves nothing with
 export function refusal(error: StepFailure): string {
+  if (error.reason === "unavailable")
+    return "the sandbox was lost after the command ended, so nothing was saved";
   if (error.step === "fence")
     return "the command's processes could not all be stopped, so nothing was saved";
   if (error.step === "walk" && error.reason === "unicode")

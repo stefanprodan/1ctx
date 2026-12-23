@@ -585,7 +585,7 @@ describe("records, kept reads, put-back frames and a lost sandbox", () => {
       const answer = answerOf(ran.settled);
       expect(answer).toMatchObject({ stdout: "built", exitCode: 0 });
       expect(answer.changes).toBeNull();
-      expect(answer.refused).toContain("nothing was saved");
+      expect(answer.refused).toContain("lost after the command ended");
       expect(ran.failed.count).toBe(1);
       ran.settle({ landed: false, why: "skipped" });
       expect(await t.settled(ran.hold)).not.toBe("idle");
