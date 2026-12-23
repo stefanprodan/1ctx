@@ -171,7 +171,8 @@ describe("custom command deadline boundary", () => {
       defenseInDepth: false,
       customCommands: [{ name: "never", execute: async () => never() }],
       executionLimits: {
-        maxExecutionTimeMs: 1_000,
+        // (1ctx suite-timing) longer than the test's timeout
+        maxExecutionTimeMs: 60_000,
         maxExtensionCleanupTimeMs: 5,
       },
     });
