@@ -6,6 +6,7 @@
  * file's type.
  */
 
+import { nullPrototype } from "../query-engine/safe-object.js";
 import type { FsStat } from "../../fs/interface.js";
 
 export type NameOrder = (a: string, b: string) => number;
@@ -58,7 +59,7 @@ export function nameOrder(ignoreCase: boolean, collate: boolean): NameOrder {
   return (a, b) => COLLATOR.compare(a, b) || byteOrder(a, b);
 }
 
-const CLASSES: Record<string, RegExp> = {
+const CLASSES = nullPrototype<Record<string, RegExp>>({
   alnum: /[\p{L}\p{N}]/u,
   alpha: /\p{L}/u,
   blank: /[ \t]/,
@@ -71,7 +72,7 @@ const CLASSES: Record<string, RegExp> = {
   space: /\s/,
   upper: /\p{Lu}/u,
   xdigit: /[0-9A-Fa-f]/,
-};
+});
 
 /**
  * Matches one bracket expression at `p[i]` (just past `[`) against `ch`:

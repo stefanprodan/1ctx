@@ -571,8 +571,9 @@ describe("the dialect's builtins hold to the element limit", () => {
     });
 
     test(`${name}: match past the limit`, async () => {
-      const at = await exec(command('"aaa" | [match("a"; "g")] | length'));
-      expect(at).toMatchObject({ stdout: "3\n", exitCode: 0 });
+      // a match object counts its parts too, so the ones that fit are bare
+      const at = await exec(command('"aaa" | match("a"; "g") | .offset'));
+      expect(at).toMatchObject({ stdout: "0\n1\n2\n", exitCode: 0 });
       const over = await exec(command('"aaaa" | [match("a"; "g")] | length'));
       expect(over.exitCode).toBe(126);
       expect(over.stderr).toContain("query result element limit exceeded (3)");

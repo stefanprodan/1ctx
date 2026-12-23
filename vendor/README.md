@@ -17,10 +17,10 @@ release. Two files beside it hold the rest:
 | | |
 |---|---|
 | Upstream | `vercel-labs/just-bash`, directory `packages/just-bash` |
-| Tag | `just-bash@3.6.4` |
-| Kept as | a squashed `git subtree` at `vendor/just-bash`, split `2cbd6bf` |
+| Tag | `just-bash@3.6.5` |
+| Kept as | a squashed `git subtree` at `vendor/just-bash`, split `790330d` |
 | Resolved by | the `just-bash` entry of `paths` in `tsconfig.json`, pointing at `vendor/just-bash/src/index.ts`; Bun honours it when running, testing and compiling |
-| Its packages | pinned devDependencies in our `package.json`, the versions its 3.6.4 release resolved to |
+| Its packages | pinned devDependencies in our `package.json`, the versions its 3.6.5 release resolved to |
 
 Code in `src/` and `test/` imports `just-bash` as a package. Nothing
 outside `vendor/just-bash/` reaches into its files, but the unit tests
@@ -46,6 +46,8 @@ The trim keeps what the mount can run. Removed, with their tests:
 - `src/cli`: the `just-bash` and `just-bash-shell` executables.
 - `src/spec-tests`, `src/comparison-tests`, `src/agent-examples`: 20 MB
   of fixtures.
+- `src/security/fuzz-runtime-bridges.test.ts`: it tests the js-exec
+  polyfills, the worker bridge and sqlite3's formatters alone.
 - `vendor/cpython-emscripten`, `knip.json`, `.npmignore`,
   `AGENTS.npm.md`, `vitest.comparison.config.ts` and
   `vitest.wasm.config.ts`.
@@ -140,17 +142,24 @@ tests fail upstream under Bun as well:
 - the `bundle` tests: they need the built `dist/`;
 - browser mode;
 - the host-disk file systems `ReadWriteFs` and `OverlayFs`, among them
-  `ReadWriteFs`'s hard-link tests: Bun's `fs.promises.open` makes a
-  `FinalizationRegistry`, which the defense-in-depth box refuses;
+  `ReadWriteFs`'s hard-link tests and six of the `fuzz-*` tests: Bun's
+  `fs.promises.open` makes a `FinalizationRegistry`, which the
+  defense-in-depth box refuses, so a script run by `source` from
+  `ReadWriteFs` is never read;
+- one test of that box: Bun words one blocked global otherwise;
 - the files that call `describe.runIf` or `it.runIf`, missing in Bun's
-  vitest, which load none of their tests.
+  vitest, which load none of their tests, or only those before the call.
 
 Others fail because of the trim: the removed commands, the documents
 and the fixtures; `defense-in-depth-trusted-settlement.test.ts` needs
 the worker bridge we removed, and `python3.cancelled-load.test.ts`
-went with python3. The fuzzers need `fast-check`, two lifecycle tests
-and the two module accessor suites `tsx`, and the browser builds
-`esbuild`, which we do not install. The module accessor suites run on
+went with python3. The fuzzers in `src/security/fuzzing` need `fast-check`,
+two lifecycle tests, the two canary tests of the global surface and the
+two module accessor suites `tsx`, and the browser builds `esbuild`,
+which we do not install. The hygiene suites, `catch-hygiene.test.ts` and
+`prototype-lookup-hygiene.test.ts`, parse the source with TypeScript's
+JavaScript API, which our TypeScript 7 has not: a sync runs them by hand
+against a TypeScript 5 (step 7). The module accessor suites run on
 Bun as `test/vendor/just-bash/module-accessors.test.ts`. Bun's vitest
 lacks `vi.stubGlobal` and `vi.stubEnv`; `src/vitest-setup.ts` adds them
 with vitest's meaning, so the tests that stub `Buffer`, `fetch` or a
@@ -199,7 +208,7 @@ runs the suite twice and writes the list only when both runs agree
 
    ```sh
    git log -1 --grep='^git-subtree-dir: vendor/just-bash$' --format=%B
-   git clone --depth 1 --branch just-bash@3.6.4 \
+   git clone --depth 1 --branch just-bash@3.6.5 \
      https://github.com/vercel-labs/just-bash /tmp/just-bash-old
    git -C /tmp/just-bash-old subtree split --prefix=packages/just-bash -b vendor
    git fetch /tmp/just-bash-old vendor
@@ -261,6 +270,10 @@ runs the suite twice and writes the list only when both runs agree
    regression; fix a regression, then `--update`.
    `make test` runs `changes.test.ts`, which fails on a marker left
    without its entry or an entry left without its markers.
+   The hygiene suites hold our own files to upstream's rules: a catch
+   rethrows a fatal error (`rethrowFatalExecutionError`) or says why not
+   (`// leaf-catch: reason`), and a lookup table has no prototype. Run
+   them with `typescript` mocked to a 5.x copy, from outside the tree.
    A new command upstream added is off until `KNOWLEDGE_COMMANDS` in
    `src/server/bash/commands.ts` names it.
 

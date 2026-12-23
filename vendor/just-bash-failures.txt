@@ -1,4 +1,4 @@
-(errors) 15
+(errors) 16
 (fail) (unnamed)
 (fail) AGENTS.npm.md Bash examples > should execute bash examples without errors
 (fail) AGENTS.npm.md Bash examples > should have bash code blocks
@@ -7,6 +7,8 @@
 (fail) Additional Syntax Features - Prototype Pollution > AWK Output Redirection > should reject pipe output via variable (sandboxed)
 (fail) Code execution exploit regressions > blocks python worker escape vectors (js bridge, ctypes, subprocess)
 (fail) Code execution exploit regressions > blocks sqlite3 extension loading attempts
+(fail) DefenseInDepthBox Node globalThis / process Surface Canary > blocks every unallowlisted globalThis and process key inside a clean Node ESM subprocess
+(fail) DefenseInDepthBox Node globalThis / process Surface Canary > blocks every unallowlisted globalThis and process key inside a real WorkerDefenseInDepth worker thread
 (fail) Documentation TypeScript examples > should have TypeScript code blocks in AGENTS.npm.md
 (fail) Documentation TypeScript examples > should have valid TypeScript syntax in all examples
 (fail) InMemoryFs Security - Symlink Handling > symlink + write operations > should overwrite symlink with file on appendFile
@@ -22,6 +24,9 @@
 (fail) ReadWriteFs hard-link containment through shell operations > contains tee overwrite
 (fail) ReadWriteFs hard-link containment through shell operations > contains touch metadata mutation
 (fail) ReadWriteFs hard-link containment through shell operations > creates new files while defense-in-depth is active
+(fail) Structured Fuzzing: Defense-in-Depth & Information Disclosure > Generator 3: Seeded Concurrent Trusted Host + Untrusted Bash Interleaving Fuzzer > preserves active defense context and sanitizes errors across nested shells
+(fail) Structured Fuzzing: File-Mutating Commands, Unicode NFC/NFD, & APFS Case-Folding > Generator 1: File-Mutating Bash Commands × All FS Backends Security Matrix > confines sed -i, tee, cp, mv, ln, rm, mkdir, mktemp, chmod -R, touch, find, du, and tree across all backends
+(fail) TB3 fuzz: DNS resolution, rebinding, mixed A/AAAA, and concurrent isolation > (unnamed)
 (fail) awk built-in variables > FILENAME > should be empty for stdin
 (fail) awk command > error handling > should error on missing file
 (fail) awk command > printf formats > should format scientific with %e
@@ -109,6 +114,10 @@
 (fail) find over an unreadable directory > reports a directory below -mindepth all the same
 (fail) find over an unreadable directory > reports every unreadable directory in traversal order
 (fail) find predicates > -newer FILE > should return nothing when reference file does not exist
+(fail) fuzz: query engine and structured formats (jq, yq, xan) > yq multi-format Cartesian matrix and hostile nesting > blocks YAML flow, inline sequence, block indentation, alias, and tag attacks without stack overflow
+(fail) fuzz: text processors, html-to-markdown, and binary archives > sed and awk resource and security bounds > bounds sed substitution amplification, N growth, loop buffering, and w writes
+(fail) fuzz: text processors, html-to-markdown, and binary archives > tar and gzip binary fuzzing across InMemoryFs and ReadWriteFs > preserves symlinks on tar -cf and prevents symlink traversal/overwrite on tar -xf
+(fail) fuzz: xan subcommand matrix and table/diff/search/binary commands > xan full subcommand matrix on hostile CSVs > confines xan split/partition to -o, enforces write budgets, and refuses symlink clobbering
 (fail) jq > JSON stream parsing (concatenated JSON) > should handle concatenated pretty-printed JSON objects with -s
 (fail) jq X[expr] evaluates expr against the input > try path(.a[.b]) catch . on {"a":5,"b":"x"}
 (fail) jq X[expr] evaluates expr against the input > try path(.a[.b]) catch . on {"a":[],"b":"x"}
@@ -133,6 +142,7 @@
 (fail) js-exec recursion guard bypass probes > blocks nested js-exec when backgrounded without wait
 (fail) js-exec recursion guard bypass probes > blocks nested js-exec when launched in background through bash -c
 (fail) js-exec recursion guard bypass probes > does not expose an exec bridge to Promise microtasks
+(fail) lazy provider under defense-in-depth (#253) > keeps untrusted command execution blocked after materialization
 (fail) ls > -F flag (classify) > should show directory mode for symlinks to directories in long format
 (fail) process substitution - read-only /dev/fd is not scratch space > behaves the same whether or not a substitution ran first
 (fail) process substitution - read-only /dev/fd is not scratch space > refuses a write even with a descriptor still live
@@ -149,6 +159,7 @@
 (fail) process substitution - read-only filesystem > supports the diff idiom
 (fail) process substitution - read-only filesystem > writes to >(cmd) through a command argument
 (fail) process substitution - read-only filesystem > writes to >(cmd) through a redirection
+(fail) prototype-chain lookup hygiene (constructor / __proto__ safety) > forbids dynamic bracket lookups on plain object literals and .constructor access codebase-wide
 (fail) published package declarations > includes declaration trees referenced by public declarations
 (fail) query builtin prospective resource limits > bounds flattened map and map_values generator output
 (fail) query date builtin validation > rejects ISO-shaped dates that normalize to another date
@@ -157,6 +168,10 @@
 (fail) query date builtin validation > rejects non-finite timestamps before todate
 (fail) query date builtin validation > rejects timestamps outside the Date range
 (fail) query date builtin validation > rejects unsupported strptime formats instead of fallback parsing
+(fail) repository-wide catch-block hygiene > rethrows fatal execution errors across src/fs/, src/network/, src/transform/, src/sandbox/, and src/regex/
+(fail) repository-wide catch-block hygiene > rethrows fatal execution errors in every .catch(...) handler across src/interpreter/, src/parser/, and src/shell/
+(fail) repository-wide catch-block hygiene > rethrows fatal execution errors in every risky catch block across all of src/commands/
+(fail) repository-wide catch-block hygiene > rethrows fatal execution errors in every risky catch block across src/interpreter/
 (fail) rg searches stdin when no paths are given > does not treat wrapper-created empty stdin as direct input
 (fail) rg searches stdin when no paths are given > ignores an empty here-doc on a non-stdin descriptor
 (fail) rg searches stdin when no paths are given > ignores an empty input redirection on a non-stdin descriptor
@@ -214,6 +229,7 @@
 (fail) yq format strings > edge cases > @csv with null values
 (fail) yq format strings > edge cases > @sh on non-string returns null
 TypeError: describe.runIf is not a function. (In 'describe.runIf(typeof nodeModule.registerHooks === "function")', 'describe.runIf' is undefined)
+TypeError: it.runIf is not a function. (In 'it.runIf(supportsContextualImportHooks)', 'it.runIf' is undefined)
 TypeError: it.runIf is not a function. (In 'it.runIf(typeof nodeModule.registerHooks === "function")', 'it.runIf' is undefined)
 error: Cannot find package 'esbuild' from 'src/worker-lifecycle.browser-build.test.ts'
 error: Cannot find package 'fast-check' from 'src/security/fuzzing/__tests__/fuzz-coverage.test.ts'

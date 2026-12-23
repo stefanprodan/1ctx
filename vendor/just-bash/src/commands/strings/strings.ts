@@ -7,6 +7,7 @@
  * MIN characters long. If no FILE is specified, standard input is read.
  */
 
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 // (1ctx readonly-errors)
 import { readErrorWords } from "../../fs/error-words.js";
 import {
@@ -339,7 +340,8 @@ export const strings: RuntimeCommand = {
           const filePath = ctx.fs.resolvePath(ctx.cwd, file);
           try {
             buffer = await ctx.fs.readFileBuffer(filePath);
-          } catch (error) { // (1ctx readonly-errors)
+          } catch (error) {
+            rethrowFatalExecutionError(error);
             return {
               exitCode: 1,
               stdout: output,

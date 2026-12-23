@@ -6,6 +6,7 @@
  * command.
  */
 
+import { nullPrototype } from "../query-engine/safe-object.js";
 import type { ExecResult } from "../../types.js";
 
 export type XargsInputMode = "blank" | "null" | "delimiter";
@@ -94,7 +95,7 @@ const LONG_OPTIONS: LongOption[] = [
   { name: "process-slot-var", arg: "required", short: "process-slot-var" },
 ];
 
-const SHORT_OPTIONS: Record<string, ArgKind> = {
+const SHORT_OPTIONS = nullPrototype<Record<string, ArgKind>>({
   "0": "none",
   a: "required",
   d: "required",
@@ -112,7 +113,7 @@ const SHORT_OPTIONS: Record<string, ArgKind> = {
   s: "required",
   t: "none",
   x: "none",
-};
+});
 
 /** A number as strtol reads it: leading blanks, a sign, digits, nothing after. */
 function readNumber(value: string): bigint | null {
@@ -124,7 +125,7 @@ function clampInt(n: bigint, max: number): number {
   return n > BigInt(max) ? max : Number(n);
 }
 
-const C_ESCAPES: Record<string, string> = {
+const C_ESCAPES = nullPrototype<Record<string, string>>({
   a: "\x07",
   b: "\b",
   f: "\f",
@@ -133,7 +134,7 @@ const C_ESCAPES: Record<string, string> = {
   t: "\t",
   v: "\v",
   "\\": "\\",
-};
+});
 
 /** The -d character, or GNU's words for a specification it refuses. */
 export function parseDelimiter(

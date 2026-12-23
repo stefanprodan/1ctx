@@ -140,9 +140,10 @@ export const envCommand: RuntimeCommand = {
     const cmdArgs = args.slice(commandStart);
 
     // Execute with explicitly provided environment so untrusted values never
-    // get reparsed as shell source via assignment prefixes.
-    // (1ctx env-options) `--` so a command named like an option is not read as one
-    return ctx.exec("command --", {
+    // get reparsed as shell source via assignment prefixes. Prefix `--` so
+    // command names starting with `-` (e.g. `-v`, `-p`) cannot be interpreted
+    // as flags to the `command` builtin.
+    return ctx.exec("command", {
       cwd: ctx.cwd,
       env: mapToRecord(newEnv),
       replaceEnv: true,
@@ -150,7 +151,7 @@ export const envCommand: RuntimeCommand = {
       // ctx.stdin is already byte-shaped — forward verbatim.
       stdinKind: "bytes",
       signal: ctx.signal,
-      args: cmdArgs,
+      args: ["--", ...cmdArgs],
     });
   },
 };

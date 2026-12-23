@@ -1,3 +1,4 @@
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import type {
   ExecResult,
   RuntimeCommand,
@@ -9,10 +10,6 @@ import { parseArgs } from "../../utils/args.js";
 import { DEFAULT_BATCH_SIZE } from "../../utils/constants.js";
 // (1ctx walk-links)
 import type { DirentEntry } from "../../fs/interface.js";
-import {
-  ExecutionAbortedError,
-  ExecutionLimitError,
-} from "../../interpreter/errors.js";
 import { settleAll } from "../../utils/settle.js";
 import { hasHelpFlag, showHelp } from "../help.js";
 
@@ -139,7 +136,8 @@ async function buildTree(
       result.fileCount = 1;
       return result;
     }
-  } catch {
+  } catch (error) {
+    rethrowFatalExecutionError(error);
     result.stderr = `tree: ${path}: No such file or directory\n`;
     return result;
   }
@@ -182,7 +180,8 @@ async function ancestorsOf(
 ): Promise<ReadonlySet<string>> {
   try {
     return new Set([...above, await ctx.fs.realpath(path)]);
-  } catch {
+  } catch (error) {
+    rethrowFatalExecutionError(error);
     return above;
   }
 }
@@ -251,7 +250,8 @@ async function buildTreeRecursive(
               .then((s) => s.isDirectory)
               .catch(() => false);
             return { name: entry.name, isDirectory, link };
-          } catch {
+          } catch (error) {
+            rethrowFatalExecutionError(error);
             return null;
           }
         }),
@@ -259,8 +259,7 @@ async function buildTreeRecursive(
       entryInfos.push(...infos.filter((e): e is EntryInfo => e !== null));
     }
   } catch (error) { // (1ctx walk-links)
-    if (error instanceof ExecutionLimitError) throw error;
-    if (error instanceof ExecutionAbortedError) throw error;
+    rethrowFatalExecutionError(error);
     result.unreadable = true;
     return result;
   }

@@ -7,6 +7,7 @@
  * refusal exits 2 in ripgrep's words.
  */
 
+import { nullPrototype } from "../query-engine/safe-object.js";
 import type { ExecResult } from "../../types.js";
 import {
   createDefaultOptions,
@@ -137,7 +138,7 @@ const caseMode = (mode: "i" | "s" | "S") =>
     o.smartCase = mode === "S";
   });
 
-const SPECS: Record<string, Spec> = {
+const SPECS = nullPrototype<Record<string, Spec>>({
   "ignore-case": caseMode("i"),
   "case-sensitive": caseMode("s"),
   "smart-case": caseMode("S"),
@@ -315,14 +316,14 @@ const SPECS: Record<string, Spec> = {
   },
   sort: sortKey(false),
   sortr: sortKey(true),
-};
+});
 
-const ALIASES: Record<string, string> = {
+const ALIASES = nullPrototype<Record<string, string>>({
   passthrough: "passthru",
   maxdepth: "max-depth",
-};
+});
 
-const SHORT: Record<string, string> = {
+const SHORT = nullPrototype<Record<string, string>>({
   i: "ignore-case",
   s: "case-sensitive",
   S: "smart-case",
@@ -363,7 +364,7 @@ const SHORT: Record<string, string> = {
   E: "encoding",
   p: "pretty",
   P: "pcre2",
-};
+});
 
 /**
  * Parse rg command arguments

@@ -7,27 +7,20 @@ from the repository root.
 
 ## Network
 
-### fetch: no redirect off http, and a refused body is let go
+### fetch: a refused body is let go without waiting
 Files: `src/network/fetch.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/fixes.test.ts`,
   `test/server/bash/network-contract.test.ts`
 
-Now:
+Now: a response refused for its `content-length` or a malformed
+`Location` cancels its body without awaiting the cancel. Upstream 3.6.5
+cancels those bodies and refuses a redirect to anything but `http:` or
+`https:`, which was ours before; the tests of both stay, since Bun's
+fetch reads `file:` URLs from the host's disk.
 
-- **Redirects.** a redirect to anything but `http:` or `https:` is
-  `RedirectNotAllowedError`, checked before choosing the next hop's
-  transport, private hosts included.
-- **Refused bodies.** a response refused for its `content-length`
-  or malformed `Location` cancels its body without awaiting cleanup.
-
-Before:
-
-- **Redirects.** Bun's fetch reads `file:` URLs from the host's disk.
-  Upstream 3.6.0 bypasses guarded-fetch's scheme check for private
-  hosts when private-range denial is off.
-- **Refused bodies.** the connection was left open until the body was
-  collected, including when upstream 3.6.0 could not parse `Location`.
+Before: upstream awaits the cancel, so a body whose cancel stalls held
+curl to its deadline.
 
 ### network-exports: the package exports the allow-list and the fetch
 Files: `src/network/index.ts`, `src/index.ts`
@@ -65,14 +58,16 @@ browser fallbacks, `file` on gzip, curl's stdin bytes and lazy files
 under the box, went unchecked.
 
 ### trim: the removed commands leave the registry
-Files: `src/commands/registry.ts`, `src/commands/fuzz-flags.ts`
+Files: `src/commands/registry.ts`, `src/commands/fuzz-flags.ts`,
+  `src/sandbox/fuzz-sandbox-api.test.ts`
 Upstream: not reported
 Tests: none, the trim is what `make vendor-test`'s expected failures
   list
 
 Now: the removed commands' entries are gone: the loaders of `python3`,
 `js-exec` and `sqlite3` in the registry and sqlite3's line in the fuzz
-flags (see "What we removed" in `vendor/README.md`).
+flags (see "What we removed" in `vendor/README.md`), and the sandbox
+fuzz test's case for the CLI's limits.
 
 Before: the registry loaded the commands we removed.
 
@@ -413,6 +408,63 @@ Before: the list went to the indexed path, so `m=(k v x y)` stored
 the whole list to the keyed path. `local` ignored `-A`, so in a
 function every string key of `local -A s` was index 0.
 
+### stderr-accounting: a rewritten stderr is counted by its own length
+Files: `src/execution-output.ts`, `src/commands/registry.ts`,
+  `src/interpreter/builtin-dispatch.ts`, `src/commands/xargs/xargs.ts`,
+  `src/fs/sanitize-error.ts`
+Upstream: not reported
+Tests: `test/vendor/just-bash/stderr-scrub.test.ts`,
+  `test/server/bash/stderr-scrub.test.ts`
+
+Now: where a command's stderr is scrubbed of host paths and stack
+frames, the bytes counted against the output cap are at most the new
+text's, by the helper xargs already used. A host folder's name counts
+only where a path starts, so `/knowledge/private/x` keeps its path.
+
+Before: the count kept the old, longer length, which the accounting
+takes for a bug, so `bash -c 'cd /workspace'` or a `find` under a
+missing `/workspace` ended the whole script with 126. Any path with
+such a part read `/knowledge<path>`.
+
+### arith-status: a failed (( )), [[ ]] or let is a status
+Files: `src/interpreter/interpreter.ts`, `src/interpreter/builtins/let.ts`
+Upstream: not reported
+Tests: `test/vendor/just-bash/arith-status.test.ts`
+
+Now: an arithmetic error inside `(( ))`, `[[ ]]` or `let` prints its
+reason and answers 1, as bash does, so `||`, `if`, `while`, `!` and the
+rest of a function see it. In `$((...))` it still fails the statement.
+
+Before: 3.6.5 rethrew it, so `((1/0)) || echo no` printed no `no` and a
+function ended at its first failed `(( ))`.
+
+### arith-compounds: (( )) reads an operator that ends in = without spaces
+Files: `src/parser/parser.ts`
+Upstream: not reported
+Tests: `test/vendor/just-bash/arith-status.test.ts`
+
+Now: `((n>=1))`, `((n<=1))`, `((n>>=1))`, `((n&=3))` and the like work
+without spaces around the operator.
+
+Before: the text was put back together as `n> =1`, a syntax error, so
+`if ((n>=1))` took its `else` and a `while` never ran.
+
+### extglob-unsupported: a negated extglob says it cannot be matched
+Files: `src/interpreter/helpers/unsupported-pattern.ts` (new),
+  `src/interpreter/conditionals.ts`, `src/interpreter/control-flow.ts`,
+  `src/interpreter/expansion/pattern-removal.ts`,
+  `src/interpreter/expansion/parameter-ops.ts`
+Upstream: not reported
+Tests: `test/vendor/just-bash/extglob-unsupported.test.ts`
+
+Now: `!(...)`, which becomes a lookahead RE2 lacks, fails with the
+reason on stderr: status 2 in `[[ ]]`, 1 in `case`, `${x%...}`,
+`${x#...}` and `${x^^...}`. Any other pattern that does not compile
+matches nothing, as upstream has it.
+
+Before: it matched nothing in silence, so `[[ a.md == !(*.txt) ]]` was
+false and `${x%%.!(bak)}` left the value whole.
+
 ## Filesystem
 
 ### fs-children: a directory keeps its children, paths resolve unwalked
@@ -536,7 +588,7 @@ Files: `src/commands/sort/sort.ts`,
   `src/commands/sed/sed.ts`, `src/commands/jq/jq.ts`,
   `src/commands/comm/comm.ts`, `src/commands/tac/tac.ts`,
   `src/commands/md5sum/checksum.ts`, `src/commands/file/file.ts`,
-  `src/commands/timeout/timeout.ts`, `src/commands/expr/expr.ts`,
+  `src/commands/expr/expr.ts`,
   `src/commands/find/find.ts`, `src/commands/date/date.ts`,
   `src/commands/sleep/sleep.ts`, `src/commands/basename/basename.ts`,
   `src/commands/dirname/dirname.ts`, `src/commands/chmod/chmod.ts`
@@ -547,8 +599,9 @@ Now: `--` ends the options and what follows is operands, a name starting
 with `-` included: sort (where `-` is stdin too), head, tail, cut, sed
 (the first operand the script unless `-e` or `-f` gave one), jq (the
 filter, then files or `--args`), comm, tac, md5sum, sha1sum, sha256sum,
-file, timeout, date, sleep, basename, dirname, chmod after the mode;
+file, date, sleep, basename, dirname, chmod after the mode;
 expr drops a leading `--`, find a leading one before its paths.
+Upstream 3.6.5 has it for timeout, so that part is upstream's.
 
 Before: these refused `--` as an unknown option or read it as a file, a
 duration or a mode, where GNU and jq take it as the end of the options;
@@ -581,7 +634,8 @@ Files: `src/fs/error-words.ts` (new), `src/fs/overlay-fs/overlay-fs.ts`,
   `src/commands/tee/tee.ts`, `src/commands/time/time.ts`,
   `src/commands/touch/touch.ts`, `src/commands/xan/csv.ts`,
   `src/commands/xan/xan-data.ts`, `src/commands/yq/yq.ts`,
-  `src/fs/mountable-fs/mountable-fs.ts`
+  `src/fs/mountable-fs/mountable-fs.ts`, upstream's
+  `src/fs/fuzz-fs-sandbox.test.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/readonly-errors.test.ts`,
   `test/vendor/just-bash/overlay-mount.test.ts`,
@@ -626,7 +680,8 @@ Now:
 - **OverlayFs.** a read-only overlay checks a path before refusing it: an
   existing folder for `mkdir -p`, then a missing parent (ENOENT), a file
   as parent (ENOTDIR) and a folder written to (EISDIR), as Linux answers
-  before EROFS.
+  before EROFS. Upstream's fuzz test of a read-only overlay takes the
+  missing parent's error.
 
 Before:
 
@@ -645,7 +700,6 @@ Before:
 
 ### walk-links: a walker follows a link only when asked, and stops at a loop
 Files: `src/commands/tree/tree.ts`, `src/commands/grep/grep.ts`,
-  `src/commands/ls/ls.ts`, `src/commands/tar/tar.ts`,
   `src/commands/rg/rg-files.ts`, `src/shell/glob.ts`, `src/fs/traversal.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/walk-links.test.ts`
@@ -656,8 +710,8 @@ target` and enters it only under its new `-l`, then not one back into a
 folder it is inside (`[recursive, not followed]`). `grep -r` passes over
 every link below an operand; `grep -R` follows them and at a link back
 into a folder above says `grep: <path>: warning: recursive directory
-loop`. `ls -R` and globstar's `**` never enter a link, and `tar -c`
-archives a link as a link. `rg -L` and the cycle checks key a folder by
+loop`. Globstar's `**` never enters a link. `ls -R` never does and
+`tar -c` archives a link as a link too, both upstream's since 3.6.5. `rg -L` and the cycle checks key a folder by
 its real path (`directoryKey`), since a mount's root has one identity in
 memory and another on disk.
 
@@ -923,7 +977,8 @@ such as `0xff`, was sent as U+FFFD's three bytes; only `--data-binary
 Files: `src/commands/curl/form.ts`,
   `src/commands/curl/tests/data-at-file.test.ts`,
   `src/commands/curl/tests/data-options.test.ts`,
-  `src/commands/curl/tests/form.test.ts`
+  `src/commands/curl/tests/form.test.ts`, upstream's
+  `src/network/fuzz-curl-and-redirects.test.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/curl.test.ts`
 
@@ -972,7 +1027,9 @@ Files: `src/commands/diff/diff.ts`, `src/commands/diff/engine.ts`,
   `src/commands/diff/run.ts`, `src/commands/diff/budget.ts` and
   `src/commands/diff/text.ts` (all new, the last two moved out of
   `src/commands/diff/diff.ts` when directories came), `src/limits.ts`,
-  `src/commands/grep/grep.ts`, `package.json`
+  `src/commands/grep/grep.ts`, `package.json`, upstream's
+  `src/commands/diff/diff.large.test.ts` and
+  `src/commands/linear-scan.test.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/diff-engine.test.ts`,
   `test/vendor/just-bash/diff-gnu.test.ts`,
@@ -1085,16 +1142,20 @@ Before:
 ## env
 
 ### env-options: env parses its options as GNU env does
-Files: `src/commands/env/env.ts`
+Files: `src/commands/env/env.ts`, upstream's
+  `src/security/fuzz-cancellation-and-injection.test.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/env.test.ts`
 
 Now: env parses as GNU's does: options up to the first operand or `--`,
 `-` as `-i`, `-u` and `--unset` with the name attached or apart, an
 empty name or one with `=` refused as glibc's `unsetenv` refuses it, its
-own errors exit 125, and the command runs after `command --`.
+own errors exit 125. A `--` after an assignment is the command, as in
+GNU, which upstream's fuzz test placed there. That the command runs after
+`command --` is upstream's since 3.6.5.
 
-Before: `env -- cmd` was an invalid option.
+Before: `env -iu NAME`, `--unset NAME`, `-` and an option's own errors
+were read otherwise than GNU's.
 
 ## find
 
@@ -1367,6 +1428,7 @@ writer.
 ### regex-builtins: regex builtins fail, step and replace as jq and Go
 Files: `src/commands/query-engine/builtins/string-builtins.ts`,
   `src/commands/query-engine/builtins/dialect-builtins.ts`,
+  `src/commands/query-engine/jq-text.ts`,
   `src/regex/user-regex.ts`, `src/regex/index.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/jq-1.8.test.ts`,
@@ -1378,10 +1440,13 @@ Now:
 - **Errors.** jq's `test`, `scan` and `splits` fail on a pattern that
   does not compile, exit 5, as `match` and `sub` did.
 - **Empty matches.** the search after an empty match goes on past a whole
-  code point, in every user regex and the dialect's matcher, so `gsub("";
-  "-")` beside an emoji keeps it whole.
+  code point in the dialect's matcher too, as upstream's own regexes do
+  since 3.6.5, so `gsub(""; "-")` beside an emoji keeps it whole.
+- **Modifiers.** jq's `x`, `n`, `l`, `p` and a repeated modifier are
+  dropped before the regex compiles (`queryRegex`), since upstream 3.6.5
+  refuses a flag JavaScript has not.
 - **${1}.** a yq replacement reads `${1}` as group 1 and a name or number
-  no group has as empty, as Go does.
+  no group has as empty, as Go does; elsewhere both stay as written.
 - **Splits.** jq's `split(re; flags)` splits on the pattern as `splits`
   does, an empty match at the end of the input ends a split, and each
   pattern and flags given makes a split. yq's `sub`, `match` and
@@ -1394,6 +1459,7 @@ Before:
 - **Empty matches.** the search stepped one UTF-16 unit, landing between
   the halves of a surrogate pair, and the replacement split the emoji
   into two lone surrogates.
+- **Modifiers.** `test("a"; "x")` answered `false` on 3.6.5.
 - **${1}.** yq printed `${1}` as it was written, and `${nope}` too.
 - **Splits.** `split/2` split on the pattern's text, `splits` with a
   pattern that can match empty failed with `start index out of bounds`,
@@ -1403,9 +1469,10 @@ Before:
 Files: `src/commands/query-engine/builtins/dialect-builtins.ts` (new),
   `src/commands/query-engine/evaluator.ts`,
   `src/commands/query-engine/parser.ts`,
-  `src/commands/query-engine/value-operations.ts`,
+  `src/commands/query-engine/json-output.ts`,
   `src/commands/yq/yq.ts`, `src/commands/yq/formats.ts`,
-  `src/commands/yq/documents.ts`
+  `src/commands/yq/documents.ts`, upstream's
+  `src/commands/fuzz-query-and-formats.test.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/yq-mikefarah.test.ts`,
   `test/vendor/just-bash/jq-1.8.test.ts`,
@@ -1842,8 +1909,7 @@ Before:
 ## rm
 
 ### rm: rm removes a link, never its target, and walks under the budget
-Files: `src/commands/rm/rm.ts`, `src/fs/in-memory-fs/in-memory-fs.ts`,
-  upstream's `src/security/attacks/filename-attacks.test.ts`
+Files: `src/commands/rm/rm.ts`, `src/fs/in-memory-fs/in-memory-fs.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/symlinks.test.ts`,
   `test/vendor/just-bash/rm.test.ts`
@@ -1856,8 +1922,8 @@ Now:
   `rm -r link/` empties the folder the link names and then fails with
   `Not a directory`, which `-f` silences, and `rm file/` is
   `Not a directory`. The filesystem's `rm` and `readdir` resolve linked
-  folders above the last name, as `lstat` did. Upstream's broken link
-  test now expects `rm` to remove the link.
+  folders above the last name, as `lstat` did. Upstream 3.6.5 reads the
+  operand with lstat too; the trailing slash is ours.
 - **The walk.** `rm -r` walks the tree with `traverseFileTree`,
   post-order and never through a link, under the command's traversal
   budget and cancellation, removing one entry at a time. An entry it
@@ -1883,7 +1949,8 @@ Before:
 
 ### fixed-list-cap: fixed-string lists have a 256 KiB regex cap
 Files: `src/commands/search-engine/regex.ts`,
-  `src/commands/rg/rg-patterns.ts`
+  `src/commands/rg/rg-patterns.ts`, upstream's
+  `src/commands/linear-scan.test.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/fixed-list-cap.test.ts`
 
@@ -2134,6 +2201,54 @@ strings sort by code point in comparisons, `sort`, `keys` and `-S`.
 Before: the operators compared only two numbers or two strings (`[1] <
 [2]` and `null < 3` were false) and strings went by the locale.
 
+### query-dates: a TOML date is its text, not an empty map
+Files: `src/commands/query-engine/json-output.ts`,
+  `src/commands/query-engine/value-operations.ts`,
+  `src/commands/query-engine/builtins/dialect-builtins.ts`, and
+  `src/commands/yq/fixtures/toml/special.parsed.json`, which upstream's
+  fixture test writes
+Upstream: not reported
+Tests: `test/vendor/just-bash/toml-dates.test.ts`
+
+Now: a date read from TOML is written as a JSON string, equals another
+by that text, equals a string of it in yq, and prints as it in
+`-o props`.
+
+Before: it was written `{}`, so `-o json` lost it, and 3.6.5's bounded
+writer made `==`, `unique`, `group_by` and array subtraction take all
+dates for one.
+
+### query-scans: walking capped values spends no iterations
+Files: `src/commands/query-engine/evaluator.ts`,
+  `src/commands/query-engine/builtins/array-builtins.ts`,
+  `src/commands/query-engine/builtins/dialect-builtins.ts`,
+  `src/commands/query-engine/builtins/index-builtins.ts`,
+  `src/commands/query-engine/builtins/object-builtins.ts`,
+  `src/commands/query-engine/builtins/string-builtins.ts`, upstream's
+  `src/commands/fuzz-query-and-formats.test.ts`
+Upstream: not reported
+Tests: `test/vendor/just-bash/query-size.test.ts`
+
+Now: a comparison inside `sort`, `unique`, `group_by`, `min_by` or
+`contains`, and an element that `add`, `flatten`, `implode`, `index` or
+a replacement passes, is charged to a count of its own, a thousand
+times `maxJqIterations`. The arrays are capped already; the count
+bounds comparing deeply nested ones.
+
+Before: each spent an iteration, so at 100,000 of them `sort` failed
+past about 12,000 names.
+
+### xan-row-budget: each row of xan has its own iterations
+Files: `src/commands/xan/column-selection.ts`
+Upstream: not reported
+Tests: `test/vendor/just-bash/query-size.test.ts`
+
+Now: `filter`, `map`, `transform` and `flatmap` evaluate each row with a
+budget of its own; the rows are capped by `maxCsvRows`.
+
+Before: all rows shared one, so at 100,000 iterations `xan filter` ended
+with 126 past about 25,000 rows.
+
 ### jq-format-strings: format strings and one string per interpolation
 Files: `src/commands/query-engine/parser.ts`,
   `src/commands/query-engine/parser-types.ts`,
@@ -2156,9 +2271,7 @@ interpolation were joined into one string, `@text` of null was "", and
 ### jq-infinity: an infinity prints as the largest double
 Files: `src/commands/query-engine/jq-text.ts`,
   `src/commands/query-engine/value-operations.ts`,
-  `src/commands/query-engine/json-output.ts`,
-  `src/commands/query-engine/builtins/format-builtins.ts`,
-  `src/commands/query-engine/builtins/object-builtins.ts`
+  `src/commands/query-engine/json-output.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/jq-1.8.test.ts`
 
@@ -2209,7 +2322,9 @@ null has nothing, and a key of the wrong kind is jq's error.
 Before: only the first key was asked and a wrong kind answered false.
 
 ### jq-builtins: join, flatten, transpose, INDEX, trims, contains, modifiers
-Files: `src/commands/query-engine/builtins/dialect-builtins.ts`
+Files: `src/commands/query-engine/builtins/dialect-builtins.ts`,
+  upstream's `src/commands/fuzz-query-and-formats.test.ts` and
+  `src/commands/fuzz-xan-and-table-cmds.test.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/jq-1.8.test.ts`
 
@@ -2244,7 +2359,8 @@ unknown; `-e` failed only when every output was null or false.
 
 ### jq-dates: the time builtins as jq on glibc
 Files: `src/commands/query-engine/builtins/date-builtins.ts`,
-  `src/commands/query-engine/builtins/time-format.ts` (new)
+  `src/commands/query-engine/builtins/time-format.ts` (new), upstream's
+  `src/commands/fuzz-query-and-formats.test.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/jq-1.8.test.ts`,
   `test/vendor/just-bash/jq-agent.test.ts`

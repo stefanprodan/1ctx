@@ -9,6 +9,7 @@
 // (1ctx readonly-errors)
 import { readErrorWords } from "../../fs/error-words.js";
 import { latin1FromBytes } from "../../encoding.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import type {
   ExecResult,
   RuntimeCommand,
@@ -36,7 +37,8 @@ async function tacExecute(
         stderr: "",
         exitCode: 0,
       };
-    } catch (error) { // (1ctx readonly-errors)
+    } catch (error) {
+      rethrowFatalExecutionError(error);
       return {
         stdout: "",
         // (1ctx readonly-errors) a file over the read limit says so

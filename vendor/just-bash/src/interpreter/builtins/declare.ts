@@ -15,10 +15,12 @@
  */
 
 import { boundedJoin } from "../../bounded-builder.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import { parseArithmeticExpression } from "../../parser/arithmetic-parser.js";
 import { Parser } from "../../parser/parser.js";
 import type { ExecResult } from "../../types.js";
 import { evaluateArithmetic } from "../arithmetic.js";
+import { ControlFlowError } from "../errors.js";
 import { applyAssignmentTildeExpansion } from "../expansion/tilde.js";
 import {
   assertArrayKeysFit,
@@ -27,6 +29,7 @@ import {
   getArray,
   getArrayElement,
   getArrayIndices,
+  getMaxArrayIndex,
   hasArray,
   setArrayElement,
   setArrayKind,
@@ -146,7 +149,9 @@ async function evaluateIntegerValue(
     const arithAst = parseArithmeticExpression(parser, value);
     const result = await evaluateArithmetic(ctx, arithAst.expression);
     return String(result);
-  } catch {
+  } catch (error) {
+    rethrowFatalExecutionError(error);
+    if (error instanceof ControlFlowError) throw error;
     // If parsing fails, return 0 (bash behavior for invalid expressions)
     return "0";
   }
@@ -543,7 +548,9 @@ export async function handleDeclare(
                   const parser = new Parser();
                   const arithAst = parseArithmeticExpression(parser, indexExpr);
                   index = await evaluateArithmetic(ctx, arithAst.expression);
-                } catch {
+                } catch (error) {
+                  rethrowFatalExecutionError(error);
+                  if (error instanceof ControlFlowError) throw error;
                   // If parsing fails, treat as 0 (like unset variable)
                   index = 0;
                 }
@@ -621,7 +628,9 @@ export async function handleDeclare(
         const parser = new Parser();
         const arithAst = parseArithmeticExpression(parser, indexExpr);
         index = await evaluateArithmetic(ctx, arithAst.expression);
-      } catch {
+      } catch (error) {
+        rethrowFatalExecutionError(error);
+        if (error instanceof ControlFlowError) throw error;
         // If parsing fails, try to parse as simple number
         const num = parseInt(indexExpr, 10);
         index = Number.isNaN(num) ? 0 : num;
@@ -691,7 +700,7 @@ export async function handleDeclare(
           startIndex = 1;
         } else if (existingIndices.length > 0) {
           // Find highest existing index + 1
-          startIndex = Math.max(...existingIndices) + 1;
+          startIndex = getMaxArrayIndex(existingIndices) + 1;
         }
 
         assertArrayKeysFit(
@@ -1107,7 +1116,7 @@ export async function handleReadonly(
           startIndex = 1;
         } else if (existingIndices.length > 0) {
           // Find highest existing index + 1
-          startIndex = Math.max(...existingIndices) + 1;
+          startIndex = getMaxArrayIndex(existingIndices) + 1;
         }
 
         assertArrayKeysFit(

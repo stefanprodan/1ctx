@@ -4,6 +4,11 @@ import { writeRefusalWords } from "../../fs/error-words.js";
 import { sanitizeErrorMessage } from "../../fs/sanitize-error.js";
 import { mapToRecord } from "../../helpers/env.js";
 import { shellJoinArgs } from "../../helpers/shell-quote.js";
+import {
+  ExecutionAbortedError,
+  ExecutionLimitError,
+} from "../../interpreter/errors.js";
+import { SecurityViolationError } from "../../security/defense-in-depth-box.js";
 import { _performanceNow } from "../../security/trusted-globals.js";
 import type {
   ExecResult,
@@ -135,6 +140,13 @@ export const timeCommand: RuntimeCommand = {
         args: commandArgs.slice(1),
       });
     } catch (error) {
+      if (
+        error instanceof ExecutionAbortedError ||
+        error instanceof ExecutionLimitError ||
+        error instanceof SecurityViolationError
+      ) {
+        throw error;
+      }
       const message = sanitizeErrorMessage((error as Error).message);
       result = {
         stdout: "",
@@ -182,6 +194,13 @@ export const timeCommand: RuntimeCommand = {
           await ctx.fs.writeFile(filePath, timingOutput);
         }
       } catch (error) {
+        if (
+          error instanceof ExecutionAbortedError ||
+          error instanceof ExecutionLimitError ||
+          error instanceof SecurityViolationError
+        ) {
+          throw error;
+        }
         // (1ctx readonly-errors) the words, never the backend's own path
         const message =
           writeRefusalWords(error) ??

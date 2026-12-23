@@ -14,7 +14,12 @@ import {
 // (1ctx readonly-errors)
 import { writeRefusalWords } from "../../fs/error-words.js";
 import { fromBuffer, toBuffer } from "../../fs/encoding.js";
+import {
+  ExecutionAbortedError,
+  ExecutionLimitError,
+} from "../../interpreter/errors.js";
 import { getErrorMessage } from "../../interpreter/helpers/errors.js";
+import { SecurityViolationError } from "../../security/defense-in-depth-box.js";
 import { _Headers } from "../../security/trusted-globals.js";
 import type {
   ExecResult,
@@ -174,9 +179,17 @@ async function prepareRequestBody(
       if (field.value.startsWith("@") || field.value.startsWith("<")) {
         const filePath = ctx.fs.resolvePath(ctx.cwd, field.value.slice(1));
         try {
+          // (1ctx curl-bytes)
           const content = await ctx.fs.readFileBuffer(filePath);
           fileContents.set(field.value.slice(1), textOrBytes(content));
-        } catch {
+        } catch (error) {
+          if (
+            error instanceof SecurityViolationError ||
+            error instanceof ExecutionLimitError ||
+            error instanceof ExecutionAbortedError
+          ) {
+            throw error;
+          }
           // File not found, use empty string
           fileContents.set(field.value.slice(1), "");
         }
@@ -505,6 +518,13 @@ export const curlCommand: RuntimeCommand = {
       // ASCII, so the whole stream is byte-shaped and must be marked "bytes".
       return { stdout: output, stderr: "", exitCode: 0, stdoutKind: "bytes" };
     } catch (error) {
+      if (
+        error instanceof SecurityViolationError ||
+        error instanceof ExecutionLimitError ||
+        error instanceof ExecutionAbortedError
+      ) {
+        throw error;
+      }
       const message = getErrorMessage(error);
 
       // Determine exit code based on error type

@@ -9,6 +9,7 @@
 
 // (1ctx readonly-errors)
 // (1ctx readonly-errors)
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import { fsErrorCode } from "../../fs/error-words.js";
 import {
   decodeBytesToUtf8,
@@ -154,8 +155,15 @@ function formatOutputLine(
  */
 function parseOutputFormat(
   format: string,
+  maxFields: number,
 ): Array<{ file: number; field: number }> | null {
   const parts = format.split(",");
+  if (parts.length > maxFields) {
+    throw new ExecutionLimitError(
+      `join: output format field limit exceeded (${maxFields})`,
+      "array_elements",
+    );
+  }
   const result: Array<{ file: number; field: number }> = [];
 
   for (const part of parts) {
@@ -264,7 +272,10 @@ export const join: RuntimeCommand = {
         options.emptyString = args[i + 1];
         i += 2;
       } else if (arg === "-o" && i + 1 < args.length) {
-        const format = parseOutputFormat(args[i + 1]);
+        const format = parseOutputFormat(
+          args[i + 1],
+          ctx.limits.maxArrayElements,
+        );
         if (!format) {
           return {
             exitCode: 1,
@@ -314,6 +325,7 @@ export const join: RuntimeCommand = {
         try {
           content = await ctx.fs.readFile(filePath);
         } catch (error) {
+          rethrowFatalExecutionError(error);
           if (fsErrorCode(error) !== "EFBIG") throw error;
           return {
             exitCode: 1,

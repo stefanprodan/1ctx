@@ -11,6 +11,7 @@ import type { ResourceLease } from "../../execution-scope.js";
 import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 // (1ctx readonly-errors)
 import { writeRefusalWords, readErrorWords } from "../../fs/error-words.js";
+import { writeFileReplacingSymlink } from "../../fs/safe-write.js";
 import { traverseFileTree } from "../../fs/traversal.js";
 import { ExecutionLimitError } from "../../interpreter/errors.js";
 import type {
@@ -255,10 +256,11 @@ function getUncompressedSize(data: Uint8Array): number {
   if (data.length < 4) return 0;
   const len = data.length;
   return (
-    data[len - 4] |
-    (data[len - 3] << 8) |
-    (data[len - 2] << 16) |
-    (data[len - 1] << 24)
+    (data[len - 4] |
+      (data[len - 3] << 8) |
+      (data[len - 2] << 16) |
+      (data[len - 1] << 24)) >>>
+    0
   );
 }
 
@@ -450,6 +452,7 @@ async function refusedWrite(
     name = file;
     await remove();
   } catch (error) {
+    rethrowFatalExecutionError(error);
     const words = writeRefusalWords(error);
     if (words === undefined) throw error;
     return {
@@ -573,7 +576,8 @@ async function processFile(
       }
       return { stdout: "", stderr: "", exitCode: 1 };
     }
-  } catch (error) { // (1ctx readonly-errors)
+  } catch (error) {
+    rethrowFatalExecutionError(error);
     return {
       stdout: "",
       // (1ctx readonly-errors) a file over the read limit says so
@@ -669,16 +673,17 @@ async function processFile(
         outputPath = inputPath.slice(0, -suffix.length);
       }
 
-      // Check if output exists
+      // Check if output exists (use lstat so broken symlinks are not overwritten)
       if (!flags.force) {
         try {
-          await ctx.fs.stat(outputPath);
+          await ctx.fs.lstat(outputPath);
           return {
             stdout: "",
             stderr: `${cmdName}: ${outputPath} already exists; not overwritten\n`,
             exitCode: 1,
           };
-        } catch {
+        } catch (error) {
+          rethrowFatalExecutionError(error);
           // File doesn't exist, good to proceed
         }
       }
@@ -689,7 +694,7 @@ async function processFile(
         cmdName,
         outputPath,
         file,
-        () => ctx.fs.writeFile(outputPath, decompressed),
+        () => writeFileReplacingSymlink(ctx.fs, outputPath, decompressed),
         () => (flags.keep || toStdout ? undefined : ctx.fs.rm(inputPath)),
       );
       if (refused) return refused;
@@ -748,16 +753,17 @@ async function processFile(
 
       outputPath = inputPath + suffix;
 
-      // Check if output exists
+      // Check if output exists (use lstat so broken symlinks are not overwritten)
       if (!flags.force) {
         try {
-          await ctx.fs.stat(outputPath);
+          await ctx.fs.lstat(outputPath);
           return {
             stdout: "",
             stderr: `${cmdName}: ${outputPath} already exists; not overwritten\n`,
             exitCode: 1,
           };
-        } catch {
+        } catch (error) {
+          rethrowFatalExecutionError(error);
           // File doesn't exist, good to proceed
         }
       }
@@ -768,7 +774,7 @@ async function processFile(
         cmdName,
         outputPath,
         file,
-        () => ctx.fs.writeFile(outputPath, compressed),
+        () => writeFileReplacingSymlink(ctx.fs, outputPath, compressed),
         () => (flags.keep || toStdout ? undefined : ctx.fs.rm(inputPath)),
       );
       if (refused) return refused;

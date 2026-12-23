@@ -9,16 +9,20 @@
  * before the other builtins and answer null to leave a call to them.
  */
 
+import { nullPrototype } from "../../query-engine/safe-object.js";
 import type { RE2JS } from "re2js";
 import YAML from "yaml";
+import { BoundedStringBuilder } from "../../../bounded-builder.js";
+import { utf8ByteLength } from "../../../encoding.js";
 import { ExecutionLimitError } from "../../../interpreter/errors.js";
 import {
-  createUserRegex,
   // (1ctx regex-builtins)
-  stepPastEmpty,
+  advanceZeroLengthIndex,
   type UserRegex,
 } from "../../../regex/index.js";
-import type { Dialect, EvalContext } from "../evaluator.js";
+import { safeJsonParse } from "../../../utils/json.js";
+import { assertYamlNestingDepth, boundedYaml } from "../../yq/formats.js";
+import { chargeQueryScan, type Dialect, type EvalContext } from "../evaluator.js"; // (1ctx query-scans)
 import { type AstNode, parse } from "../parser.js";
 // (1ctx yq)
 import { lastPathKey, type PathTag, pathKeys } from "../path-tag.js";
@@ -26,15 +30,15 @@ import { lastPathKey, type PathTag, pathKeys } from "../path-tag.js";
 import { evalIoBuiltin } from "./io-builtins.js";
 import { evalFormatBuiltin } from "./format-builtins.js"; // (1ctx jq-format-strings)
 import { JQ_BUILTIN_NAMES, JQ_BUILTINS } from "./jq-builtins.js";
-import { iterated } from "../jq-text.js";
+import { iterated, jsonStart, queryRegex } from "../jq-text.js";
+import { boundedJson, coerceStringBounded } from "../json-output.js";
 import { asQueryRecord, safeSet, sanitizeParsedData } from "../safe-object.js";
 import {
-  canonical,
   compareJq,
   containsDeep,
   deepEqual,
-  jqJson,
   type QueryValue,
+  type ValueTraversalOptions,
 } from "../value-operations.js";
 
 // jq formats a non-string's tostring, where upstream answered null
@@ -42,10 +46,49 @@ import {
 function jqFormatText(
   value: QueryValue,
   name: string,
-  yq: boolean,
+  ctx: EvalContext,
 ): QueryValue[] | null {
-  if (yq || typeof value === "string") return null;
-  return evalFormatBuiltin(jqJson(value), name);
+  if (ctx.dialect === "yq" || typeof value === "string") return null;
+  return evalFormatBuiltin(
+    boundedJson(value, ctx),
+    name,
+    ctx.limits.maxDepth,
+    textLimit(ctx),
+  );
+}
+
+// the engine's bounds, held here as upstream holds them in its builtins: a
+// value whose parts repeat is small in memory and large as text
+function textLimit(ctx: EvalContext): number {
+  return Math.min(ctx.limits.maxStringLength, ctx.limits.maxOutputSize);
+}
+
+function textTooLarge(ctx: EvalContext): ExecutionLimitError {
+  return new ExecutionLimitError(
+    `query string size limit exceeded (${textLimit(ctx)} bytes)`,
+    "string_length",
+  );
+}
+
+function textBuilder(ctx: EvalContext): BoundedStringBuilder {
+  return new BoundedStringBuilder(textLimit(ctx), "query string", () =>
+    textTooLarge(ctx),
+  );
+}
+
+function joined(parts: Iterable<string>, sep: string, ctx: EvalContext): string {
+  const out = textBuilder(ctx);
+  let first = true;
+  for (const part of parts) {
+    if (!first) out.append(sep);
+    first = false;
+    out.append(part);
+  }
+  return out.build();
+}
+
+function traversal(ctx: EvalContext): ValueTraversalOptions {
+  return { maxDepth: ctx.limits.maxDepth, visit: () => chargeQueryScan(ctx) };
 }
 
 type EvalFn = (
@@ -64,7 +107,7 @@ export function jqType(value: QueryValue): string {
 
 // jq's words for a value in an error: its type and its text, cut
 function described(value: QueryValue): string {
-  let text = JSON.stringify(value) ?? "null";
+  let text = jsonStart(value, 11);
   if (text.length > 11) text = `${text.slice(0, 10)}...`;
   return `${jqType(value)} (${text})`;
 }
@@ -81,13 +124,13 @@ export function yamlTag(value: QueryValue): string {
   return "!!str";
 }
 
-const OPERATION: Record<string, string> = {
+const OPERATION = nullPrototype<Record<string, string>>({
   "+": "added",
   "-": "subtracted",
   "*": "multiplied",
   "/": "divided",
   "%": "divided (remainder)",
-};
+});
 
 /** jq's error for two operands its arithmetic does not take. */
 export function unsupported(op: string, l: QueryValue, r: QueryValue): never {
@@ -223,13 +266,19 @@ function globMatch(text: string, pattern: string): boolean {
 export function equalOperands(
   l: QueryValue,
   r: QueryValue,
-  dialect: Dialect | undefined,
+  ctx: EvalContext,
 ): boolean {
-  if (dialect !== "yq") return deepEqual(l, r);
+  if (ctx.dialect !== "yq") return deepEqual(l, r, traversal(ctx));
   if (typeof l === "string" && typeof r === "string" && r.includes("*")) {
     return globMatch(l, r);
   }
-  return JSON.stringify(l) === JSON.stringify(r);
+  // (1ctx query-dates) a date equals the string of its text
+  const comparable =
+    typeof l === typeof r || l instanceof Date || r instanceof Date;
+  return (
+    l === r ||
+    (comparable && boundedJson(l, ctx) === boundedJson(r, ctx))
+  );
 }
 
 const REGEX_FUNCTIONS = new Set([
@@ -260,7 +309,9 @@ function firstString(
 ): string {
   if (!arg) return fallback;
   const [first] = evaluate(value, arg, ctx);
-  return first === null || first === undefined ? fallback : String(first);
+  return first === null || first === undefined
+    ? fallback
+    : coerceStringBounded(first, textLimit(ctx));
 }
 
 interface Group {
@@ -303,7 +354,7 @@ function matches(
     const skipped = goEmpty && start === end && start === previousEnd;
     previousEnd = end;
     if (skipped) {
-      position = stepPastEmpty(input, end);
+      position = advanceZeroLengthIndex(input, end);
       continue;
     }
     if (found.length >= limit) limitExceeded(limit);
@@ -320,7 +371,7 @@ function matches(
     found.push({ start, end, groups });
     if (!global) break;
     // (1ctx regex-builtins) past a whole code point
-    position = end > start ? end : stepPastEmpty(input, end);
+    position = end > start ? end : advanceZeroLengthIndex(input, end);
   }
   return found;
 }
@@ -434,7 +485,7 @@ function regexBuiltin(
       if (args.length === 0) return null;
       const pattern = firstString(value, args[0], ctx, evaluate, "");
       const flags = firstString(value, args[1], ctx, evaluate, "");
-      const regex = createUserRegex(pattern, flags.replaceAll("g", ""));
+      const regex = queryRegex(pattern, flags.replaceAll("g", ""));
       const found = matches(
         regex,
         value,
@@ -457,12 +508,12 @@ function regexBuiltin(
       // mikefarah's replacement is text, with ${name} and $1 for groups
       if (yq) {
         const replacement = firstString(value, args[1], ctx, evaluate, "");
-        const regex = createUserRegex(pattern, flags);
+        const regex = queryRegex(pattern, flags);
         // the match count holds to the element limit, as jq's does
         matches(regex, value, true, ctx.limits.maxArrayElements, true);
         return [regex.replace(value, replacement, true)];
       }
-      const regex = createUserRegex(pattern, flags.replaceAll("g", ""));
+      const regex = queryRegex(pattern, flags.replaceAll("g", ""));
       const found = matches(
         regex,
         value,
@@ -471,11 +522,20 @@ function regexBuiltin(
       );
       // jq's replacement is a filter on the capture object, and each of its
       // outputs makes a result
-      let results = [""];
+      let results = [{ text: "", bytes: 0 }];
       let last = 0;
+      const extend = (from: { text: string; bytes: number }, piece: string) => {
+        const bytes = from.bytes + utf8ByteLength(piece);
+        if (bytes > textLimit(ctx)) throw textTooLarge(ctx);
+        return { text: from.text + piece, bytes };
+      };
       for (const m of found) {
         const outputs = evaluate(captureObject(m), args[1], ctx);
-        const next: string[] = [];
+        if (results.length * outputs.length > ctx.limits.maxArrayElements) {
+          limitExceeded(ctx.limits.maxArrayElements);
+        }
+        const next: typeof results = [];
+        const between = value.slice(last, m.start);
         for (const prefix of results) {
           for (const output of outputs) {
             if (typeof output !== "string") {
@@ -483,16 +543,14 @@ function regexBuiltin(
                 `${described(output)} cannot be added to a string`,
               );
             }
-            next.push(prefix + value.slice(last, m.start) + output);
+            next.push(extend(prefix, between + output));
           }
-        }
-        if (next.length > ctx.limits.maxArrayElements) {
-          limitExceeded(ctx.limits.maxArrayElements);
         }
         results = next;
         last = m.end;
       }
-      return results.map((prefix) => prefix + value.slice(last));
+      const rest = value.slice(last);
+      return results.map((prefix) => extend(prefix, rest).text);
     }
   }
   return null;
@@ -606,7 +664,7 @@ function jqJoin(
   for (const item of items) {
     const piece =
       typeof item === "boolean" || typeof item === "number"
-        ? jqJson(item)
+        ? boundedJson(item, ctx)
         : item === null
           ? ""
           : item;
@@ -648,12 +706,12 @@ function entryKey(key: QueryValue, yq: boolean): string {
 function byKey(
   value: QueryValue[],
   key: (item: QueryValue) => QueryValue,
-  yq: boolean,
+  ctx: EvalContext,
 ): QueryValue[][] {
   const groups = new Map<string, { key: QueryValue; items: QueryValue[] }>();
   for (const item of value) {
     const k = key(item);
-    const text = yq ? JSON.stringify(k) : canonical(k);
+    const text = boundedJson(k, ctx, { sortKeys: ctx.dialect !== "yq" });
     const group = groups.get(text);
     if (group) group.items.push(item);
     else groups.set(text, { key: k, items: [item] });
@@ -661,8 +719,18 @@ function byKey(
   return [...groups.values()].map((g) => g.items);
 }
 
-function yamlValue(text: string): QueryValue {
-  return sanitizeParsedData(YAML.parse(text, { maxAliasCount: 100 }));
+// a nesting past the limit fails before the parser recurses into it, and the
+// parser's warnings never reach the host's stderr
+function yamlValue(text: string, ctx: EvalContext, merge = false): QueryValue {
+  const limits = {
+    maxDepth: ctx.limits.maxDepth,
+    maxElements: ctx.limits.maxArrayElements,
+  };
+  assertYamlNestingDepth(text, limits);
+  return sanitizeParsedData(
+    YAML.parse(text, { maxAliasCount: 100, merge, logLevel: "error" }),
+    limits,
+  );
 }
 
 // env(NAME) names its variable bare, as mikefarah writes it
@@ -677,8 +745,10 @@ function variableName(
 }
 
 /** mikefarah's properties text: `a.b.0 = value`, one line each. */
-export function propsText(value: QueryValue): string {
-  const lines: string[] = [];
+export function propsText(
+  value: QueryValue,
+  out: BoundedStringBuilder,
+): string {
   const walk = (node: QueryValue, path: string): void => {
     if (Array.isArray(node) || asQueryRecord(node)) {
       const items = Array.isArray(node)
@@ -689,15 +759,17 @@ export function propsText(value: QueryValue): string {
       }
       return;
     }
-    const text = node === null || node === undefined ? "null" : String(node);
-    lines.push(path === "" ? text : `${path} = ${text}`);
+    const text = csvText(node);
+    out.append(path === "" ? `${text}\n` : `${path} = ${text}\n`);
   };
   walk(value, "");
-  return lines.map((line) => `${line}\n`).join("");
+  return out.build();
 }
 
-// a scalar as mikefarah's csv writes it
+// a scalar as mikefarah's csv and props write it, a TOML date as its text
+// (1ctx query-dates)
 function csvText(value: QueryValue): string {
+  if (value instanceof Date) return value.toJSON();
   return value === null || value === undefined ? "null" : String(value);
 }
 
@@ -721,7 +793,11 @@ function csvField(text: string, separator: string): string {
  * row, a list of lists as rows, a list of maps under a header of the
  * first map's keys, anything else an error.
  */
-export function csvRows(value: QueryValue, separator: string): string {
+export function csvRows(
+  value: QueryValue,
+  separator: string,
+  ctx: EvalContext,
+): string {
   const row = (cells: QueryValue[]): string => {
     for (const cell of cells) {
       if (cell !== null && typeof cell === "object") {
@@ -730,7 +806,11 @@ export function csvRows(value: QueryValue, separator: string): string {
         );
       }
     }
-    return cells.map((cell) => csvField(csvText(cell), separator)).join(separator);
+    return joined(
+      cells.values().map((cell) => csvField(csvText(cell), separator)),
+      separator,
+      ctx,
+    );
   };
   if (!Array.isArray(value)) {
     if (value !== null && typeof value === "object") {
@@ -740,21 +820,20 @@ export function csvRows(value: QueryValue, separator: string): string {
   }
   if (value.length === 0) return "";
   if (Array.isArray(value[0])) {
-    return value
-      .map((item) => {
-        if (!Array.isArray(item)) {
-          throw new Error(
-            `csv encoding only works for arrays of scalars (string/numbers/booleans), got ${yamlTag(item)}`,
-          );
-        }
-        return row(item);
-      })
-      .join("\n");
+    const rows = value.values().map((item) => {
+      if (!Array.isArray(item)) {
+        throw new Error(
+          `csv encoding only works for arrays of scalars (string/numbers/booleans), got ${yamlTag(item)}`,
+        );
+      }
+      return row(item);
+    });
+    return joined(rows, "\n", ctx);
   }
   const first = asQueryRecord(value[0]);
   if (first) {
     const headers = Object.keys(first);
-    const rows = value.map((item) => {
+    const rows = value.values().map((item) => {
       const map = asQueryRecord(item);
       if (!map) {
         throw new Error(
@@ -763,14 +842,21 @@ export function csvRows(value: QueryValue, separator: string): string {
       }
       return row(headers.map((h) => (Object.hasOwn(map, h) ? (map[h] as QueryValue) : "")));
     });
-    return [row(headers), ...rows].join("\n");
+    return joined(
+      (function* () {
+        yield row(headers);
+        yield* rows;
+      })(),
+      "\n",
+      ctx,
+    );
   }
   return row(value);
 }
 
 // jq's @sh: a string quoted, a number, boolean or null as its text, a list
 // of them joined by spaces, anything else an error
-function shellText(value: QueryValue, yq: boolean): string {
+function shellText(value: QueryValue, ctx: EvalContext): string {
   const one = (item: QueryValue): string => {
     if (typeof item === "string") return `'${item.replaceAll("'", "'\\''")}'`;
     if (item === null || item === undefined) return "null";
@@ -779,13 +865,13 @@ function shellText(value: QueryValue, yq: boolean): string {
     }
     return String(item);
   };
-  if (yq && typeof value !== "string") {
+  if (ctx.dialect === "yq" && typeof value !== "string") {
     throw new Error(
       `cannot encode ${yamlTag(value)} as a shell word, can only operate on strings`,
     );
   }
-  if (Array.isArray(value)) return value.map(one).join(" ");
-  return one(value);
+  if (Array.isArray(value)) return joined(value.values().map(one), " ", ctx);
+  return joined([one(value)], "", ctx);
 }
 
 // a scalar retyped by mikefarah's `tag = "!!int"`, where the value can
@@ -891,11 +977,12 @@ function loaded(ctx: EvalContext, name: string, raw: boolean): QueryValue {
   }
   if ("error" in file) throw new Error(file.error);
   if (raw) return file.text;
-  return sanitizeParsedData(
-    name.toLowerCase().endsWith(".json")
-      ? JSON.parse(file.text)
-      : YAML.parse(file.text, { maxAliasCount: 100, merge: true }),
-  );
+  return name.toLowerCase().endsWith(".json")
+    ? safeJsonParse(file.text, {
+        maxDepth: ctx.limits.maxDepth,
+        maxElements: ctx.limits.maxArrayElements,
+      })
+    : yamlValue(file.text, ctx, true);
 }
 
 // the path the yq walker knows for this very value; a value inside a
@@ -919,10 +1006,10 @@ const JQ_MATH = new Set(
   "floor ceil round sqrt log log10 log2 exp sin cos tan asin acos atan sinh cosh tanh asinh acosh atanh cbrt expm1 log1p trunc".split(" "),
 );
 
-function jsonText(value: QueryValue, indent: number): string {
+function jsonText(value: QueryValue, indent: number, ctx: EvalContext): string {
   return indent === 0
-    ? JSON.stringify(value)
-    : `${JSON.stringify(value, null, indent)}\n`;
+    ? boundedJson(value, ctx)
+    : `${boundedJson(value, ctx, { compact: false, indent })}\n`;
 }
 
 export function evalDialectBuiltin(
@@ -1053,7 +1140,7 @@ export function evalDialectBuiltin(
       // jq's tostring: any value but a string as JSON, where upstream
       // gave String(value) and "" for null (1ctx jq-format-strings)
       if (yq) return null;
-      return [typeof value === "string" ? value : jqJson(value)];
+      return [typeof value === "string" ? value : boundedJson(value, ctx)];
     case "from_entries": {
       if (yq || args.length > 0) return null;
       const map = asQueryRecord(value);
@@ -1159,7 +1246,7 @@ export function evalDialectBuiltin(
       const out: Record<string, QueryValue> = Object.create(null);
       for (const row of rows) {
         for (const key of evaluate(row, by, ctx)) {
-          safeSet(out, typeof key === "string" ? key : jqJson(key), row);
+          safeSet(out, typeof key === "string" ? key : boundedJson(key, ctx), row);
         }
       }
       return [out];
@@ -1206,7 +1293,7 @@ export function evalDialectBuiltin(
             `${described(a)} and ${described(b)} cannot have their containment checked`,
           );
         }
-        return containsDeep(a, b);
+        return containsDeep(a, b, traversal(ctx));
       });
     }
     case "any":
@@ -1234,8 +1321,10 @@ export function evalDialectBuiltin(
           ? (item: QueryValue) => item
           : (item: QueryValue) => evaluate(item, args[0], ctx)[0] ?? null;
       // mikefarah keeps the order things were first seen in, jq sorts by key
-      const groups = byKey(value, key, yq);
-      if (!yq) groups.sort((a, b) => compareJq(key(a[0]), key(b[0])));
+      const groups = byKey(value, key, ctx);
+      if (!yq) {
+        groups.sort((a, b) => compareJq(key(a[0]), key(b[0]), traversal(ctx)));
+      };
       return name === "group_by" ? [groups] : [groups.map((g) => g[0])];
     }
     case "reverse":
@@ -1247,10 +1336,10 @@ export function evalDialectBuiltin(
     case "@base64":
       if (typeof value === "string") return null;
       if (yq) throw new Error(`${described(value)} cannot be base64 encoded`);
-      return [Buffer.from(JSON.stringify(value), "utf-8").toString("base64")];
+      return jqFormatText(value, name, ctx);
     case "@csv":
     case "@tsv": {
-      if (yq) return [csvRows(value, name === "@csv" ? "," : "\t")];
+      if (yq) return [csvRows(value, name === "@csv" ? "," : "\t", ctx)];
       if (!Array.isArray(value)) {
         throw new Error(
           `${described(value)} cannot be ${name.slice(1)}-formatted, only array`,
@@ -1273,26 +1362,28 @@ export function evalDialectBuiltin(
               .replaceAll("\n", "\\n")
               .replaceAll("\r", "\\r");
       };
-      return [value.map(cell).join(name === "@csv" ? "," : "\t")];
+      return [
+        joined(value.values().map(cell), name === "@csv" ? "," : "\t", ctx),
+      ];
     }
     case "@sh":
-      return [shellText(value, yq)];
+      return [shellText(value, ctx)];
     case "@uri":
       if (yq && typeof value !== "string") {
         throw new Error(
           `cannot encode ${yamlTag(value)} as URI, can only operate on strings`,
         );
       }
-      return jqFormatText(value, name, yq);
+      return jqFormatText(value, name, ctx);
     // (1ctx jq-format-strings)
     case "@html":
     case "@urid":
     case "@base64d":
-      return jqFormatText(value, name, yq);
+      return jqFormatText(value, name, ctx);
     case "tostring":
       // mikefarah spells a map or a list as YAML
       if (yq && value !== null && typeof value === "object") {
-        return [YAML.stringify(value, { indent: 2 }).trimEnd()];
+        return [boundedYaml(value, textLimit(ctx)).trimEnd()];
       }
       return null;
     case "type":
@@ -1321,7 +1412,7 @@ export function evalDialectBuiltin(
           `value for env variable '${variable}' not provided in env()`,
         );
       }
-      return [yamlValue(text)];
+      return [yamlValue(text, ctx)];
     }
     case "strenv": {
       if (args.length === 0) return null;
@@ -1329,11 +1420,11 @@ export function evalDialectBuiltin(
       return [ctx.env?.get(variable) ?? ""];
     }
     case "tojson":
-      return yq ? [jsonText(value, 2)] : null;
+      return yq ? [jsonText(value, 2, ctx)] : null;
     case "to_json": {
       const indent =
         args.length > 0 ? Number(evaluate(value, args[0], ctx)[0]) : 2;
-      return [jsonText(value, Number.isFinite(indent) ? indent : 2)];
+      return [jsonText(value, Number.isFinite(indent) ? indent : 2, ctx)];
     }
     case "documentIndex":
     case "di":
@@ -1354,16 +1445,16 @@ export function evalDialectBuiltin(
       return evaluate(value, { type: "Call", name: "tostring", args: [] }, ctx);
     case "@yaml":
     case "to_yaml":
-      return [YAML.stringify(value, { indent: 2 })];
+      return [boundedYaml(value, textLimit(ctx))];
     case "@yamld":
     case "from_yaml":
       if (typeof value !== "string") notString(value);
-      return [yamlValue(value)];
+      return [yamlValue(value, ctx)];
     case "@jsond":
     case "from_json":
       return evaluate(value, { type: "Call", name: "fromjson", args: [] }, ctx);
     case "@props":
-      return [propsText(value)];
+      return [propsText(value, textBuilder(ctx))];
     case "sort_keys":
       if (args.length === 0) return null;
       return evaluate(value, sortKeysUpdate(args[0]), ctx);

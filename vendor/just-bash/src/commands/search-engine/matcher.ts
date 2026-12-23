@@ -2,6 +2,7 @@
  * Core content matching logic for search commands
  */
 
+import { BoundedStringBuilder } from "../../bounded-builder.js";
 import { utf8ByteLength } from "../../encoding.js";
 import {
   ExecutionAbortedError,
@@ -41,22 +42,57 @@ function hasNeedle(needles: string[], haystack: string): boolean {
  * Apply a replacement pattern using capture groups from a regex match
  * Supports: $& (full match), $1-$9 (numbered groups), $<name> (named groups)
  */
-function applyReplacement(replacement: string, match: RegExpExecArray): string {
-  return replacement.replace(
-    /\$(&|\d+|<([^>]+)>)/g,
-    (_, ref: string, namedGroup: string | undefined) => {
-      if (ref === "&") {
-        return match[0];
-      }
-      if (namedGroup !== undefined) {
-        // Named group: $<name>
-        return match.groups?.[namedGroup] ?? "";
-      }
-      // Numbered group: $1, $2, etc.
+function applyReplacement(
+  replacement: string,
+  match: RegExpExecArray,
+  maxBytes?: number,
+): string {
+  const builder =
+    maxBytes !== undefined
+      ? new BoundedStringBuilder(
+          Math.max(0, maxBytes),
+          "search replacement",
+          () =>
+            new ExecutionLimitError(
+              `search: output size limit exceeded (${maxBytes} bytes)`,
+              "output_size",
+            ),
+        )
+      : null;
+  const tokenRe = /\$(&|\d+|<([^>]+)>)/g;
+  let lastIndex = 0;
+  let result = "";
+  for (
+    let tok = tokenRe.exec(replacement);
+    tok !== null;
+    tok = tokenRe.exec(replacement)
+  ) {
+    const literal = replacement.slice(lastIndex, tok.index);
+    const ref = tok[1];
+    const namedGroup = tok[2];
+    let sub: string;
+    if (ref === "&") {
+      sub = match[0];
+    } else if (namedGroup !== undefined) {
+      sub = match.groups?.[namedGroup] ?? "";
+    } else {
       const groupNum = parseInt(ref, 10);
-      return match[groupNum] ?? "";
-    },
-  );
+      sub = match[groupNum] ?? "";
+    }
+    if (builder) {
+      builder.append(literal);
+      builder.append(sub);
+    } else {
+      result += literal + sub;
+    }
+    lastIndex = tok.index + tok[0].length;
+  }
+  const tail = replacement.slice(lastIndex);
+  if (builder) {
+    builder.append(tail);
+    return builder.build();
+  }
+  return result + tail;
 }
 
 export interface SearchOptions {
@@ -101,7 +137,7 @@ export interface SearchOptions {
   /** Replace matched text with this string */
   replace?: string | null;
   /** (1ctx rg) Builds each replacement in place of `replace`'s own syntax */
-  expand?: (match: RegExpExecArray) => string;
+  expand?: (match: RegExpExecArray, maxBytes?: number) => string;
   /** Print all lines (matches use :, non-matches use -) */
   passthru?: boolean;
   /** Enable multiline matching (patterns can span lines) */
@@ -158,6 +194,8 @@ export interface SearchOptions {
   maxWork?: number;
   /** Maximum retained match objects. */
   maxMatches?: number;
+  /** Maximum formatted output size in UTF-8 bytes. */
+  maxOutputBytes?: number;
   /** Cooperative cancellation signal checked during long scans. */
   signal?: AbortSignal;
 }
@@ -428,6 +466,7 @@ export function searchContent(
     preFilter,
     maxWork,
     maxMatches,
+    maxOutputBytes,
     signal,
   } = options;
 
@@ -459,6 +498,7 @@ export function searchContent(
       preFilter,
       maxWork,
       maxMatches,
+      maxOutputBytes,
       signal,
     });
   }
@@ -475,12 +515,23 @@ export function searchContent(
     }
   };
   const outputLines: string[] = [];
+  let outputBytes = 0;
   const pushOutput = (value: string): void => {
     if (maxMatches !== undefined && outputLines.length >= maxMatches) {
       throw new ExecutionLimitError(
         `search: result limit exceeded (${maxMatches})`,
         "array_elements",
       );
+    }
+    if (maxOutputBytes !== undefined) {
+      const lineBytes = utf8ByteLength(value) + 1;
+      if (lineBytes > maxOutputBytes - outputBytes) {
+        throw new ExecutionLimitError(
+          `search: output size limit exceeded (${maxOutputBytes} bytes)`,
+          "output_size",
+        );
+      }
+      outputBytes += lineBytes;
     }
     outputLines.push(value);
   };
@@ -604,11 +655,22 @@ export function searchContent(
     return prefix;
   };
 
-  const replaceHit = (line: string, hit: Hit, rep: string): string => {
+  const replaceHit = (
+    line: string,
+    hit: Hit,
+    rep: string,
+    lineBytes = 0,
+  ): string => {
     regex.lastIndex = hit.fullStart;
     const match = regex.exec(line);
     if (match === null) return rep;
-    return expand ? expand(match) : applyReplacement(rep, match);
+    const remaining =
+      maxOutputBytes === undefined
+        ? undefined
+        : Math.max(0, maxOutputBytes - outputBytes - lineBytes);
+    return expand
+      ? expand(match, remaining)
+      : applyReplacement(rep, match, remaining);
   };
 
   /** (1ctx rg) The line with every match replaced, and where each begins. */
@@ -617,13 +679,16 @@ export function searchContent(
     const sub = subject(i);
     let out = "";
     let last = 0;
+    let lineBytes = 0;
     const starts: number[] = [];
     for (const hit of matcher.all(sub)) {
       chargeWork();
       if (hit.end === hit.start && !printEmptyMatches) continue;
       out += line.slice(last, hit.start);
       starts.push(out.length);
-      out += replaceHit(sub, hit, rep);
+      const piece = replaceHit(sub, hit, rep, lineBytes);
+      lineBytes += utf8ByteLength(piece);
+      out += piece;
       last = hit.end;
     }
     return [out + line.slice(last), starts];
@@ -787,11 +852,12 @@ function searchContentMultiline(
     showColumn: boolean;
     showByteOffset: boolean;
     replace: string | null;
-    expand?: (match: RegExpExecArray) => string;
+    expand?: (match: RegExpExecArray, maxBytes?: number) => string;
     kResetGroup?: number;
     preFilter?: PreFilter | null;
     maxWork?: number;
     maxMatches?: number;
+    maxOutputBytes?: number;
     signal?: AbortSignal;
   },
 ): SearchResult {
@@ -814,6 +880,7 @@ function searchContentMultiline(
     preFilter,
     maxWork,
     maxMatches,
+    maxOutputBytes,
     signal,
   } = options;
 
@@ -827,6 +894,21 @@ function searchContentMultiline(
         "iterations",
       );
     }
+  };
+  const outputLines: string[] = [];
+  let outputBytes = 0;
+  const pushOutput = (value: string): void => {
+    if (maxOutputBytes !== undefined) {
+      const lineBytes = utf8ByteLength(value) + 1;
+      if (lineBytes > maxOutputBytes - outputBytes) {
+        throw new ExecutionLimitError(
+          `search: output size limit exceeded (${maxOutputBytes} bytes)`,
+          "output_size",
+        );
+      }
+      outputBytes += lineBytes;
+    }
+    outputLines.push(value);
   };
 
   // File-level preFilter: if no needle appears anywhere in the content, no line can match.
@@ -938,6 +1020,20 @@ function searchContentMultiline(
     replacement: string;
   }> = [];
 
+  let replacedBytes = 0;
+  const replacementOf = (match: RegExpExecArray): string => {
+    if (replace === null) return "";
+    const remaining =
+      maxOutputBytes === undefined
+        ? undefined
+        : Math.max(0, maxOutputBytes - replacedBytes);
+    const text = expand
+      ? expand(match, remaining)
+      : applyReplacement(replace, match, remaining);
+    replacedBytes += utf8ByteLength(text);
+    return text;
+  };
+
   regex.lastIndex = 0;
   for (
     let match = regex.exec(content);
@@ -967,12 +1063,7 @@ function searchContentMultiline(
       column: getColumn(match.index),
       matchText: extractedMatch,
       length: match[0].length,
-      replacement:
-        replace === null
-          ? ""
-          : expand
-            ? expand(match)
-            : applyReplacement(replace, match),
+      replacement: replacementOf(match),
     });
 
     // Prevent infinite loop on zero-length matches
@@ -989,14 +1080,13 @@ function searchContentMultiline(
       }
     }
 
-    const outputLines: string[] = [];
     for (let i = 0; i < lastIdx; i++) {
       chargeWork();
       if (!matchedLines.has(i)) {
         let line = lines[i];
         if (showLineNumbers) line = `${i + 1}:${line}`;
         if (filename) line = `${filename}:${line}`;
-        outputLines.push(line);
+        pushOutput(line);
       }
     }
 
@@ -1015,7 +1105,6 @@ function searchContentMultiline(
   // Output with context
   const printedLines = new Set<number>();
   let lastPrintedLine = -1;
-  const outputLines: string[] = [];
 
   // (1ctx rg) prefixes for each line of a printed piece, numbered on
   const printPiece = (
@@ -1029,7 +1118,7 @@ function searchContentMultiline(
       if (showByteOffset && n === 0) prefix += `${span.byteOffset}:`;
       if (showLineNumbers) prefix += `${firstLine + n + 1}:`;
       if (showColumn && n === 0) prefix += `${span.column}:`;
-      outputLines.push(prefix + pieces[n]);
+      pushOutput(prefix + pieces[n]);
     }
   };
 
@@ -1058,7 +1147,7 @@ function searchContentMultiline(
       lastPrintedLine >= 0 &&
       contextStart > lastPrintedLine + 1
     ) {
-      outputLines.push(contextSeparator);
+      pushOutput(contextSeparator);
     }
 
     // Before context
@@ -1070,7 +1159,7 @@ function searchContentMultiline(
         let line = lines[i];
         if (showLineNumbers) line = `${i + 1}-${line}`;
         if (filename) line = `${filename}-${line}`;
-        outputLines.push(line);
+        pushOutput(line);
       }
     }
 
@@ -1126,7 +1215,7 @@ function searchContentMultiline(
             prefix += `${span.byteOffset}:`;
           if (showLineNumbers) prefix += `${i + 1}:`;
           if (showColumn && i === span.startLine) prefix += `${span.column}:`;
-          outputLines.push(prefix + lines[i]);
+          pushOutput(prefix + lines[i]);
         }
       }
     }
@@ -1140,7 +1229,7 @@ function searchContentMultiline(
         let line = lines[i];
         if (showLineNumbers) line = `${i + 1}-${line}`;
         if (filename) line = `${filename}-${line}`;
-        outputLines.push(line);
+        pushOutput(line);
       }
     }
   }

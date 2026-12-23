@@ -3,7 +3,15 @@
  * and --type-add, with the rules of the ignore crate's gitignore matcher.
  */
 
-import { createUserRegex, type RegexLike } from "../../regex/index.js";
+import { ExecutionLimitError } from "../../interpreter/errors.js";
+import {
+  createUserRegex,
+  DEFAULT_MAX_REGEX_PATTERN_LENGTH,
+  type RegexLike,
+} from "../../regex/index.js";
+
+// @banned-pattern-ignore: derived directly from DEFAULT_MAX_REGEX_PATTERN_LENGTH before regex conversion
+const MAX_GLOB_PATTERN_LENGTH = DEFAULT_MAX_REGEX_PATTERN_LENGTH * 2;
 
 export class GlobError extends Error {}
 
@@ -51,9 +59,17 @@ function bracket(
 
 /** The regex source of a glob, matched against a whole relative path. */
 export function globSource(glob: string, lenient = false): string {
+  if (glob.length > MAX_GLOB_PATTERN_LENGTH) {
+    throw new ExecutionLimitError(
+      `rg: regular expression pattern length limit exceeded (${MAX_GLOB_PATTERN_LENGTH})`,
+      "string_length",
+    );
+  }
   let out = "";
   let depth = 0;
   let i = 0;
+  // one unclosed [ means no later one closes either
+  let unclosed = false;
   while (i < glob.length) {
     const ch = glob[i];
     if (ch === "*") {
@@ -85,8 +101,9 @@ export function globSource(glob: string, lenient = false): string {
     } else if (ch === "?") {
       out += "[^/]";
       i++;
-    } else if (ch === "[") {
+    } else if (ch === "[" && !unclosed) {
       const b = bracket(glob, i, lenient);
+      unclosed = b.source === "\\[";
       out += b.source;
       i = b.end;
     } else if (ch === "{") {

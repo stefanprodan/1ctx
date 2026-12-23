@@ -668,7 +668,6 @@ export const split: RuntimeCommand = {
             output.backupPath = undefined;
           }
         }
-        // (1ctx readonly-errors) the error names why
       } catch (error) {
         for (const output of [...outputs].reverse()) {
           if (output.committed) {
@@ -685,7 +684,8 @@ export const split: RuntimeCommand = {
               .catch(() => {});
           }
         }
-        // (1ctx readonly-errors)
+        rethrowFatalExecutionError(error);
+        // (1ctx readonly-errors) the error names why
         const words = fsErrorWords(error);
         return {
           exitCode: 1,

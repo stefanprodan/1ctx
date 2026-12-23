@@ -3,7 +3,10 @@ import {
   latin1FromBytes,
   readBytesFrom,
 } from "../../encoding.js";
-import { ExecutionOutputAccumulator } from "../../execution-output.js";
+import {
+  ExecutionOutputAccumulator,
+  withStderr, // (1ctx stderr-accounting)
+} from "../../execution-output.js";
 import type { ExecutionScope } from "../../execution-scope.js";
 import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import { shellJoinArgs } from "../../helpers/shell-quote.js";
@@ -124,27 +127,6 @@ function commandOutcome(name: string, result: ExecResult): Outcome {
     };
   }
   return { kind: result.exitCode === 0 ? "ok" : "failed" };
-}
-
-/**
- * (1ctx xargs-gnu) A result with its stderr rewritten. The bytes the child charged
- * stay charged; only as many as the new text holds are carried as already
- * counted, so the budget is never refunded nor charged twice.
- */
-function withStderr(result: ExecResult, stderr: string): ExecResult {
-  const counted = result.internalOutputAccounting;
-  return {
-    ...result,
-    stderr,
-    ...(counted
-      ? {
-          internalOutputAccounting: {
-            stdout: counted.stdout,
-            stderr: Math.min(counted.stderr, utf8ByteLength(stderr)),
-          },
-        }
-      : {}),
-  };
 }
 
 /** (1ctx xargs-gnu) The bytes the environment takes, as GNU counts it for -s. */
@@ -433,6 +415,13 @@ export const xargsCommand: RuntimeCommand = {
     };
     const slot = async (id: number) => {
       while (!stopping && failure === undefined && next < commands.length) {
+        try {
+          ctx.executionScope?.throwIfAborted("xargs");
+        } catch (error) {
+          failure ??= error;
+          break;
+        }
+        if (ctx.signal?.aborted) break;
         const index = next++;
         try {
           const result = await executeCommand(commands[index], id);
@@ -442,6 +431,7 @@ export const xargsCommand: RuntimeCommand = {
           if (outcome.kind === "stop") stopping = true;
           emitReady();
         } catch (error) {
+          // leaf-catch: thrown once the running commands have settled
           failure ??= error;
         }
       }

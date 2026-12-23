@@ -14,6 +14,7 @@
  * or the caller prints the result plainly instead.
  */
 
+import { nullPrototype } from "../query-engine/safe-object.js";
 import YAML from "yaml";
 import type { QueryValue } from "../query-engine/index.js";
 import { asQueryRecord } from "../query-engine/safe-object.js";
@@ -39,6 +40,7 @@ function ambiguous(text: string): boolean {
     try {
       if (YAML.parse(text, { version }) !== text) return true;
     } catch {
+      // leaf-catch: a sync parse of one scalar
       return true;
     }
   }
@@ -430,6 +432,7 @@ export function spelledFor11(doc: YAML.Document): boolean {
         a = YAML.parse(text, { version: "1.1" });
         b = YAML.parse(text, { version: "1.2" });
       } catch {
+        // leaf-catch: a sync parse of one scalar
         return;
       }
       if (JSON.stringify(a) !== JSON.stringify(b)) {
@@ -494,10 +497,10 @@ function prettify(node: YAML.Node): void {
   });
 }
 
-const DEFAULT_TAGS: Record<string, string> = {
+const DEFAULT_TAGS = nullPrototype<Record<string, string>>({
   "!": "!",
   "!!": "tag:yaml.org,2002:",
-};
+});
 
 /** Whether a document declares a tag handle of its own with %TAG. */
 export function hasTagDirective(doc: YAML.Document): boolean {

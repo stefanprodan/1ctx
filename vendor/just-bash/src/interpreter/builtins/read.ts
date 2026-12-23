@@ -16,7 +16,7 @@ import {
   delimiterByte,
   utf8CharBytes,
 } from "../helpers/read-input.js";
-import { checkReadonlyError } from "../helpers/readonly.js";
+import { checkNamerefReadonlyError } from "../helpers/readonly.js";
 import { result } from "../helpers/result.js";
 import type { InterpreterContext } from "../types.js";
 
@@ -216,7 +216,7 @@ export function handleRead(
     if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) {
       return result("", `bash: read: \`${name}': not a valid identifier\n`, 1);
     }
-    checkReadonlyError(ctx, name, "bash");
+    checkNamerefReadonlyError(ctx, name, "bash");
   }
 
   // Note: prompt (-p) would typically output to terminal, but we ignore it in non-interactive mode

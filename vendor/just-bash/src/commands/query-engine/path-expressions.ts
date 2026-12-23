@@ -17,6 +17,10 @@
  * assigned to the wrong value without an error. This module evaluates them.
  */
 
+import {
+  isFatalExecutionError,
+  rethrowFatalExecutionError,
+} from "../../fatal-execution-error.js";
 import { ExecutionLimitError } from "../../interpreter/errors.js";
 import {
   assertQueryResultCapacity,
@@ -26,7 +30,9 @@ import {
   type EvalContext,
   evalBinaryOp,
   evaluate,
+  MAX_SAFE_EVAL_CALL_DEPTH,
 } from "./evaluator.js";
+import { jsonStart } from "./jq-text.js";
 import type { AstNode, DestructurePattern } from "./parser.js";
 import { asQueryRecord, isSafeKey, safeSet } from "./safe-object.js";
 import { compareJq, isTruthy, type QueryValue } from "./value-operations.js";
@@ -47,7 +53,7 @@ function typeName(v: QueryValue): string {
 
 // jq prints a value in an error cut to 30 bytes: "Cannot index number with..."
 function brief(v: QueryValue): string {
-  const text = JSON.stringify(v) ?? "null";
+  const text = jsonStart(v, 29);
   return text.length > 29 ? `${text.slice(0, 26)}...` : text;
 }
 
@@ -455,7 +461,7 @@ class PathInterrupt extends Error {
 }
 
 function interrupt(error: unknown, before: Located[], prefix: Path): unknown {
-  if (error instanceof ExecutionLimitError) return error;
+  if (isFatalExecutionError(error)) return error;
   if (error instanceof PathInterrupt) return error.after(before, prefix);
   if (error instanceof BreakError) return new PathInterrupt(error.label, null, before);
   return new PathInterrupt(null, error, before);
@@ -542,11 +548,12 @@ function leading(fn: () => Located[], n: number): Located[] {
 /** Every location `ast` yields on `v`, with the value found there. */
 function evaluatePaths(v: QueryValue, ast: AstNode, ctx: EvalContext): Located[] {
   chargeQueryWork(ctx);
+  const maxCallDepth = Math.min(ctx.limits.maxDepth, MAX_SAFE_EVAL_CALL_DEPTH);
   ctx.budget.callDepth++;
-  if (ctx.budget.callDepth > ctx.limits.maxDepth) {
+  if (ctx.budget.callDepth > maxCallDepth) {
     ctx.budget.callDepth--;
     throw new ExecutionLimitError(
-      `query depth limit exceeded (${ctx.limits.maxDepth})`,
+      `query depth limit exceeded (${maxCallDepth})`,
       "recursion",
     );
   }
@@ -681,6 +688,7 @@ function pathsOf(v: QueryValue, ast: AstNode, ctx: EvalContext): Located[] {
       try {
         return evaluatePaths(v, ast.body, ctx);
       } catch (error) {
+        rethrowFatalExecutionError(error);
         if (!(error instanceof PathInterrupt) || error.label !== null) throw error;
         const cause = error.cause;
         const message = cause instanceof Error ? cause.message : String(cause);
