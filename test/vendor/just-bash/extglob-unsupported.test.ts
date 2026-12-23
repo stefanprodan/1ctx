@@ -1,5 +1,6 @@
 // Copyright 2026 Stefan Prodan.
 // SPDX-License-Identifier: Apache-2.0
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: the scripts are shell, where ${X:-d} is a default
 //
 // A negated extglob needs a lookahead, which RE2 has not. It says so
 // rather than answering that nothing matches.

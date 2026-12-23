@@ -530,10 +530,10 @@ POSIX shell. Where they part:
 stderr loses, so that it never names the host. The scrub reads the text,
 not the file system, so it also hits files of the shell's own:
 
-- A path with a `/workspace`, `/Users`, `/private`, `/Library`,
-  `/System`, `/nix` or `/snap` part, one under a `/home` other than
+- A path under `/workspace`, `/Users`, `/private`, `/Library`,
+  `/System`, `/nix` or `/snap`, one under a `/home` other than
   `/home/user`, a Windows path (`C:\x`) and a `file://` URL read
-  `<path>` from that part on: `ls: <path>: No such file or directory`.
+  `<path>`: `ls: <path>: No such file or directory`.
 - A line that is a JS stack frame (`    at f (/app/a.js:1:2)`) is
   dropped, so a script file or `bash -c` that prints a log to stderr
   loses them.

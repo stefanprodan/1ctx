@@ -410,18 +410,21 @@ function every string key of `local -A s` was index 0.
 
 ### stderr-accounting: a rewritten stderr is counted by its own length
 Files: `src/execution-output.ts`, `src/commands/registry.ts`,
-  `src/interpreter/builtin-dispatch.ts`, `src/commands/xargs/xargs.ts`
+  `src/interpreter/builtin-dispatch.ts`, `src/commands/xargs/xargs.ts`,
+  `src/fs/sanitize-error.ts`
 Upstream: not reported
 Tests: `test/vendor/just-bash/stderr-scrub.test.ts`,
   `test/server/bash/stderr-scrub.test.ts`
 
 Now: where a command's stderr is scrubbed of host paths and stack
 frames, the bytes counted against the output cap are at most the new
-text's, by the helper xargs already used.
+text's, by the helper xargs already used. A host folder's name counts
+only where a path starts, so `/knowledge/private/x` keeps its path.
 
 Before: the count kept the old, longer length, which the accounting
 takes for a bug, so `bash -c 'cd /workspace'` or a `find` under a
-missing `/workspace` ended the whole script with 126.
+missing `/workspace` ended the whole script with 126. Any path with
+such a part read `/knowledge<path>`.
 
 ### arith-status: a failed (( )), [[ ]] or let is a status
 Files: `src/interpreter/interpreter.ts`, `src/interpreter/builtins/let.ts`

@@ -52,6 +52,16 @@ describe("a scrubbed stderr", () => {
     expect(await sh(script)).toMatchObject({ stdout, stderr: "" });
   });
 
+  test("a folder of a host root's name keeps its path", async () => {
+    expect(
+      await sh("ls /w/private/x /w/a-b/home/bob /w/é/Users/y '/private/z'"),
+    ).toMatchObject({
+      stderr: ["/w/private/x", "/w/a-b/home/bob", "/w/é/Users/y", "<path>"]
+        .map((path) => `ls: ${path}: No such file or directory\n`)
+        .join(""),
+    });
+  });
+
   test("a script file's stack frames are dropped, a function's stay", async () => {
     expect(await sh("bash show.sh; echo done")).toEqual({
       stdout: "done\n",
