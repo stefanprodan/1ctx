@@ -13,6 +13,7 @@ import type {
 } from "../../../src/server/bash/index.ts";
 import { silent } from "../../../src/server/lib/log.ts";
 import { DEFAULT_LIMITS } from "../../../src/server/limits/index.ts";
+import { SandboxUnavailable } from "../../../src/server/sandbox/gateway.ts";
 import {
   DELETE_RETRY_MS,
   GLOBAL_POLICY_REFUSAL,
@@ -596,6 +597,29 @@ describe("a sandbox's network", () => {
     expect((await never).message).toBe(
       "the sandbox network could not be set up",
     );
+  });
+
+  test("a policy never loaded fails at its bound, not the command's deadline", async () => {
+    const t = setup();
+    t.fake.hang("setPolicy");
+    const waiting = rejection(t.acquire(LISTED));
+    await until(() => t.fake.calls.some((call) => call.startsWith("policy:")));
+    t.time.advance(READY_MS);
+    expect((await waiting).message).toBe(
+      "the sandbox network could not be set up",
+    );
+  });
+
+  test("a sandbox that failed while its policy loaded is replaced, a bounded number of times", async () => {
+    const t = setup();
+    t.fake.fail("setPolicy", new SandboxUnavailable("the sandbox is error"));
+    const error = await rejection(t.acquire(LISTED));
+    expect(error.message).toBe("the sandbox was lost while it was set up");
+    const loads = t.fake.calls.filter((call) => call.startsWith("policy:"));
+    expect(loads).toHaveLength(DEFAULT_LIMITS.sandboxWarm + 2);
+    t.fake.unfail("setPolicy");
+    const hold = await t.acquire(LISTED);
+    expect(t.state(hold.sandbox)).toBe("leased");
   });
 
   test("a provider goes once no sandbox uses it, then its profile", async () => {

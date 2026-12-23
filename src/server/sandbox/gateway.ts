@@ -119,7 +119,8 @@ export type Gateway = {
   ): Promise<SandboxInfo[]>;
   // the create-time policy again with new network rules, which alone
   // may change; waited for until the sandbox reports this version
-  // loaded, not only saved. A load error throws with its words
+  // loaded, not only saved. A load error throws with its words, a
+  // sandbox that failed meanwhile as SandboxUnavailable
   setPolicy(
     name: string,
     policy: SandboxPolicy,

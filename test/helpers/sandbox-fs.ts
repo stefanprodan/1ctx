@@ -61,6 +61,8 @@ export const RECORDS = "/sandbox/.1ctx";
 
 export class FakeFs {
   readonly nodes = new Map<string, FakeNode>();
+  // the keep-alive each helper is told to find
+  started = "";
   // every exec answered, by step
   readonly calls: Step[] = [];
   // every push frame applied, as "<op> <path>"
@@ -74,6 +76,18 @@ export class FakeFs {
   onCommand?: (call: CommandCall) => CommandEffect | Promise<CommandEffect>;
 
   constructor() {
+    this.roots();
+  }
+
+  // the container started again: the tmpfs trees empty, the keep-alive
+  // another process
+  restart(started: string) {
+    this.nodes.clear();
+    this.roots();
+    this.started = started;
+  }
+
+  private roots() {
     for (const root of ROOT_PATHS)
       this.nodes.set(root, {
         kind: "dir",
@@ -153,6 +167,11 @@ export class FakeFs {
           { once: true },
         ),
       );
+    const lost = this.lost(step, request.command);
+    if (lost !== null) {
+      yield* lost;
+      return;
+    }
     if (broken === "exit") {
       yield { exit: step === "fence" ? 4 : 1 };
       return;
@@ -164,6 +183,25 @@ export class FakeFs {
     const out = this.answer(step, request);
     for (const chunk of out.stdout) yield { stream: "stdout", data: chunk };
     yield { exit: out.exit };
+  }
+
+  // as keep.py, fence.sh and wrapper.sh refuse a restarted sandbox
+  private lost(step: Step, argv: string[]): ExecEvent[] | null {
+    const told =
+      step === "command" || step === "fence"
+        ? argv.at(-1)
+        : ["push", "walk", "pull"].includes(step)
+          ? argv[7]
+          : this.started;
+    if (told === this.started) return null;
+    if (step === "fence")
+      return [{ stream: "stdout", data: text("FENCE keep\n") }, { exit: 6 }];
+    if (step === "command")
+      return [
+        { stream: "stderr", data: text("WRAPPER restarted\n") },
+        { exit: 126 },
+      ];
+    return [{ exit: 75 }];
   }
 
   private answer(
@@ -198,10 +236,10 @@ export class FakeFs {
       case "fence":
         return { stdout: [text("FENCE ok stopped=0 rounds=1\n")], exit: 0 };
       case "push":
-        return this.push(request.stdin ?? new Uint8Array(), argv.slice(5));
+        return this.push(request.stdin ?? new Uint8Array(), argv.slice(8));
       case "walk": {
-        const [entries, file, total] = argv.slice(5, 8).map(Number);
-        let lines = this.walk(argv.slice(8), entries!, file!, total!);
+        const [entries, file, total] = argv.slice(8, 11).map(Number);
+        let lines = this.walk(argv.slice(11), entries!, file!, total!);
         lines = this.walkLines?.(lines) ?? lines;
         const exit = lines.at(-1)?.startsWith("WALK over") ? 5 : 0;
         return {
@@ -210,7 +248,7 @@ export class FakeFs {
         };
       }
       default: {
-        let frames = this.pull(request.stdin ?? new Uint8Array(), argv[5]!);
+        let frames = this.pull(request.stdin ?? new Uint8Array(), argv[8]!);
         frames = this.pullFrames?.(frames) ?? frames;
         return { stdout: frames, exit: 0 };
       }
