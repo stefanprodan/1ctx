@@ -10,8 +10,7 @@ import { isUsername } from "../../shared/words.ts";
 import { adminKeyName, newAdminKey } from "./rules.ts";
 
 export type AdminKeyFile =
-  | { ok: true; key: string; path: string | null }
-  | { ok: false; error: string };
+  { ok: true; key: string; path: string | null } | { ok: false; error: string };
 
 // the key, written to dir unless dir is null (printed instead)
 export function makeAdminKey(

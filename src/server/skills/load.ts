@@ -42,8 +42,7 @@ export type LoadedSkill = {
 };
 
 export type LoadSelection =
-  | { path?: string }
-  | { name: string; digest: string };
+  { path?: string } | { name: string; digest: string };
 
 function filesFrom(source: Map<string, Uint8Array>): {
   files: LoadedFile[];

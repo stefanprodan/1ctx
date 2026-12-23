@@ -42,8 +42,7 @@ export type Failure = {
 };
 export type Tree = { ok: true; entry: CacheEntry } | Failure;
 export type Fetched =
-  | Tree
-  | { ok: false; error: "no commit"; status: number | null };
+  Tree | { ok: false; error: "no commit"; status: number | null };
 
 export const fail = (error: RepoError): Failure => ({
   ok: false,

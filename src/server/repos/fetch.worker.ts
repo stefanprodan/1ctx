@@ -16,8 +16,7 @@ import {
 declare var self: Worker;
 
 export type FetchMessage =
-  | { type: "event"; event: JobEvent }
-  | { type: "done"; result: JobResult };
+  { type: "event"; event: JobEvent } | { type: "done"; result: JobResult };
 
 // the main thread's answer to an event: whether to unpack
 export type GoMessage = { type: "go"; go: boolean };

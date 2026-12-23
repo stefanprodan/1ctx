@@ -60,13 +60,7 @@ export type StorageDay = {
 
 // What a large row's stored bytes are made of
 export type StoredPart =
-  | "chats"
-  | "runs"
-  | "knowledge"
-  | "history"
-  | "uploads"
-  | "scratch"
-  | "mcp";
+  "chats" | "runs" | "knowledge" | "history" | "uploads" | "scratch" | "mcp";
 
 // A project, a chat or an automation by its stored bytes. In a personal
 // project id and name are null and owner names whose it is; in a team
@@ -92,12 +86,7 @@ export type LargestRow = {
 // when it is fixed or varies. Archived chats are the archived chats and
 // the runs whose automation is gone, which the chats sweep deletes
 export type RetentionKept =
-  | "chats"
-  | "knowledge"
-  | "uploads"
-  | "mcp"
-  | "usage"
-  | "rest";
+  "chats" | "knowledge" | "uploads" | "mcp" | "usage" | "rest";
 export type RetentionCleaned =
   | "archived"
   | "externalTasks"

@@ -12,8 +12,7 @@ export type Sniffed = {
 };
 
 export type SniffResult =
-  | { ok: true; image: Sniffed }
-  | { ok: false; words: string };
+  { ok: true; image: Sniffed } | { ok: false; words: string };
 
 export const NOT_AN_IMAGE = "this is not a JPEG, PNG, WebP or GIF image";
 export const SVG_REFUSED = "an SVG is not taken as an image, add it as a file";

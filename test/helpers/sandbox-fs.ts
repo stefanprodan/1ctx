@@ -28,13 +28,7 @@ export type FakeNode =
   | { kind: "other"; mode: number };
 
 export type Step =
-  | "push"
-  | "fence"
-  | "walk"
-  | "pull"
-  | "check"
-  | "records"
-  | "command";
+  "push" | "fence" | "walk" | "pull" | "check" | "records" | "command";
 
 // what a command did, as the test plays it on the tree
 export type CommandEffect = {

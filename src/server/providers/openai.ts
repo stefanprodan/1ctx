@@ -273,8 +273,7 @@ async function readErrorBody(
   let size = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   type ReadResult =
-    | { kind: "read"; done: boolean; value?: Uint8Array }
-    | { kind: "timeout" };
+    { kind: "read"; done: boolean; value?: Uint8Array } | { kind: "timeout" };
   const timeout = new Promise<ReadResult>((resolve) => {
     timer = setTimeout(
       () => resolve({ kind: "timeout" }),

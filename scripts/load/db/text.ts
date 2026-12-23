@@ -154,13 +154,7 @@ export function markdown(r: R, n: number): string {
 }
 
 export type Style =
-  | "prose"
-  | "yaml"
-  | "json"
-  | "logs"
-  | "events"
-  | "bash"
-  | "markdown";
+  "prose" | "yaml" | "json" | "logs" | "events" | "bash" | "markdown";
 const STYLES: Record<Style, (r: R, n: number) => string> = {
   prose,
   yaml,

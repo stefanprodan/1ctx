@@ -59,8 +59,7 @@ export const STREAM_ALIVE_MS = 600_000;
 export const MAX_REPLY_BYTES = 1024 * 1024;
 
 type TimedNext =
-  | { kind: "next"; result: IteratorResult<ChatEvent> }
-  | { kind: "idle" };
+  { kind: "next"; result: IteratorResult<ChatEvent> } | { kind: "idle" };
 
 // idleMs is null before the first event: a local server says nothing
 // while it reads a long prompt, minutes for a cold 64k tokens, so only

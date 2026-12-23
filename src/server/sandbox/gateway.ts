@@ -60,8 +60,7 @@ export type ExecRequest = {
 // stdout and stderr as they arrive, then the exit; a stream that ends
 // without an exit throws
 export type ExecEvent =
-  | { stream: "stdout" | "stderr"; data: Uint8Array }
-  | { exit: number };
+  { stream: "stdout" | "stderr"; data: Uint8Array } | { exit: number };
 
 export type SandboxInfo = {
   name: string;
@@ -92,11 +91,7 @@ export type ProviderSpec = {
 // pending covers a change saved and not yet applied, and one a later
 // change replaced; withheld is an endpointless provider not yet bound
 export type ProviderState =
-  | "ready"
-  | "pending"
-  | "withheld"
-  | "failed"
-  | "revoked";
+  "ready" | "pending" | "withheld" | "failed" | "revoked";
 
 export type Gateway = {
   // healthy, or a throw when it cannot be reached
