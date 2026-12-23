@@ -9,7 +9,7 @@ import { rethrowFatalExecutionError } from "../../../fatal-execution-error.js";
 import { ExecutionLimitError } from "../../../interpreter/errors.js";
 import type { UserRegex } from "../../../regex/index.js";
 import { utf8ByteLength } from "../../printf/escapes.js";
-import { chargeQueryWork, type EvalContext } from "../evaluator.js";
+import { chargeQueryScan, type EvalContext } from "../evaluator.js"; // (1ctx query-scans)
 import { coerceStringBounded, formatValueForError } from "../json-output.js";
 import { queryRegex } from "../jq-text.js"; // (1ctx regex-builtins)
 import type { AstNode } from "../parser.js";
@@ -72,7 +72,7 @@ function findCloseAngleBudgeted(
   ctx: EvalContext,
 ): number {
   for (let pos = start; pos < limit; pos += REPLACEMENT_SCAN_CHUNK) {
-    chargeQueryWork(ctx);
+    chargeQueryScan(ctx);
     const end = Math.min(pos + REPLACEMENT_SCAN_CHUNK, limit);
     for (let k = pos; k < end; k++) {
       if (replacement.charCodeAt(k) === 62 /* '>' */) {
@@ -103,10 +103,10 @@ function appendJsReplacement(
 
   for (let i = 0; i < replacement.length; i++) {
     if ((i & 0x3f) === 0) {
-      chargeQueryWork(ctx);
+      chargeQueryScan(ctx);
     }
     if (replacement[i] !== "$" || i + 1 >= replacement.length) continue;
-    chargeQueryWork(ctx);
+    chargeQueryScan(ctx);
     const next = replacement[i + 1];
     let substitution: string | null = null;
     let advance = 1;
@@ -192,7 +192,7 @@ function boundedRegexReplace(
   let cursor = 0;
   const closeAngleCutoff = { noCloseFrom: replacement.length };
   for (const match of regex.matchAll(input)) {
-    chargeQueryWork(ctx);
+    chargeQueryScan(ctx);
     const matchIndex = match.index ?? 0;
     if (matchIndex > cursor) {
       output.append(input.slice(cursor, matchIndex));
@@ -591,7 +591,7 @@ export function evalStringBuiltin(
             ),
         );
         for (const cp of value as QueryValue[]) {
-          chargeQueryWork(ctx);
+          chargeQueryScan(ctx);
           // Check for non-numeric values
           if (typeof cp === "string") {
             throw new Error(

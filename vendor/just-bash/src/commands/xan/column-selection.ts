@@ -11,8 +11,9 @@ import { type MoonbladeLimits, parseMoonblade } from "./moonblade-parser.js";
 import { moonbladeToJq } from "./moonblade-to-jq.js";
 
 /**
- * Build full query-engine evaluation options for xan row expressions,
- * sharing one work budget across all rows of a command invocation.
+ * Build full query-engine evaluation options for xan row expressions.
+ * Each row gets a work budget of its own: the rows are capped already, and
+ * one shared budget refused a filter past 25,000 rows (1ctx xan-row-budget)
  */
 export function createXanEvalOptions(
   ctx: RuntimeCommandContext,
@@ -28,7 +29,6 @@ export function createXanEvalOptions(
         }
       : undefined,
     requireDefenseContext: ctx.requireDefenseContext,
-    budget: { operations: 0, callDepth: 0 },
   };
 }
 

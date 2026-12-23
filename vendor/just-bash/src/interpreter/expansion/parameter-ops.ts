@@ -40,6 +40,7 @@ import {
 } from "../helpers/nameref.js";
 import { checkReadonlyError } from "../helpers/readonly.js";
 import { escapeRegex } from "../helpers/regex.js";
+import { refuseUnsupportedPattern } from "../helpers/unsupported-pattern.js";
 import type { InterpreterContext } from "../types.js";
 import { patternToRegex } from "./pattern.js";
 import {
@@ -562,6 +563,8 @@ export async function handleCaseModification(
       charPattern = createUserRegex(`^(?:${patternRegexStr})$`);
     } catch (error) {
       rethrowFatalExecutionError(error);
+      // (1ctx extglob-unsupported)
+      refuseUnsupportedPattern(error, patternRegexStr);
       return value;
     }
     const transform =

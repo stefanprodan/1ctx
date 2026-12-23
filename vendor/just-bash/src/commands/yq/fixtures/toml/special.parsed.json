@@ -4,8 +4,8 @@
   "float_value": 3.14,
   "boolean_true": true,
   "boolean_false": false,
-  "date_value": {},
-  "datetime_value": {},
+  "date_value": "2024-01-15",
+  "datetime_value": "2024-01-15T10:30:00.000Z",
   "simple_array": [
     1,
     2,

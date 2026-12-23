@@ -408,6 +408,49 @@ Before: the list went to the indexed path, so `m=(k v x y)` stored
 the whole list to the keyed path. `local` ignored `-A`, so in a
 function every string key of `local -A s` was index 0.
 
+### stderr-accounting: a rewritten stderr is counted by its own length
+Files: `src/execution-output.ts`, `src/commands/registry.ts`,
+  `src/interpreter/builtin-dispatch.ts`, `src/commands/xargs/xargs.ts`
+Upstream: not reported
+Tests: `test/vendor/just-bash/stderr-scrub.test.ts`,
+  `test/server/bash/stderr-scrub.test.ts`
+
+Now: where a command's stderr is scrubbed of host paths and stack
+frames, the bytes counted against the output cap are at most the new
+text's, by the helper xargs already used.
+
+Before: the count kept the old, longer length, which the accounting
+takes for a bug, so `bash -c 'cd /workspace'` or a `find` under a
+missing `/workspace` ended the whole script with 126.
+
+### arith-status: a failed (( )), [[ ]] or let is a status
+Files: `src/interpreter/interpreter.ts`, `src/interpreter/builtins/let.ts`
+Upstream: not reported
+Tests: `test/vendor/just-bash/arith-status.test.ts`
+
+Now: an arithmetic error inside `(( ))`, `[[ ]]` or `let` prints its
+reason and answers 1, as bash does, so `||`, `if`, `while`, `!` and the
+rest of a function see it. In `$((...))` it still fails the statement.
+
+Before: 3.6.5 rethrew it, so `((1/0)) || echo no` printed no `no` and a
+function ended at its first failed `(( ))`.
+
+### extglob-unsupported: a negated extglob says it cannot be matched
+Files: `src/interpreter/helpers/unsupported-pattern.ts` (new),
+  `src/interpreter/conditionals.ts`, `src/interpreter/control-flow.ts`,
+  `src/interpreter/expansion/pattern-removal.ts`,
+  `src/interpreter/expansion/parameter-ops.ts`
+Upstream: not reported
+Tests: `test/vendor/just-bash/extglob-unsupported.test.ts`
+
+Now: `!(...)`, which becomes a lookahead RE2 lacks, fails with the
+reason on stderr: status 2 in `[[ ]]`, 1 in `case`, `${x%...}`,
+`${x#...}` and `${x^^...}`. Any other pattern that does not compile
+matches nothing, as upstream has it.
+
+Before: it matched nothing in silence, so `[[ a.md == !(*.txt) ]]` was
+false and `${x%%.!(bak)}` left the value whole.
+
 ## Filesystem
 
 ### fs-children: a directory keeps its children, paths resolve unwalked
@@ -2143,6 +2186,52 @@ strings sort by code point in comparisons, `sort`, `keys` and `-S`.
 
 Before: the operators compared only two numbers or two strings (`[1] <
 [2]` and `null < 3` were false) and strings went by the locale.
+
+### query-dates: a TOML date is its text, not an empty map
+Files: `src/commands/query-engine/json-output.ts`,
+  `src/commands/query-engine/value-operations.ts`,
+  `src/commands/query-engine/builtins/dialect-builtins.ts`, and
+  `src/commands/yq/fixtures/toml/special.parsed.json`, which upstream's
+  fixture test writes
+Upstream: not reported
+Tests: `test/vendor/just-bash/toml-dates.test.ts`
+
+Now: a date read from TOML is written as a JSON string, equals another
+by that text, and prints as it in `-o props`.
+
+Before: it was written `{}`, so `==`, `unique`, `group_by`, `index` and
+array subtraction took all dates for one, and `-o json` lost them.
+
+### query-scans: walking capped values spends no iterations
+Files: `src/commands/query-engine/evaluator.ts`,
+  `src/commands/query-engine/builtins/array-builtins.ts`,
+  `src/commands/query-engine/builtins/dialect-builtins.ts`,
+  `src/commands/query-engine/builtins/index-builtins.ts`,
+  `src/commands/query-engine/builtins/object-builtins.ts`,
+  `src/commands/query-engine/builtins/string-builtins.ts`, upstream's
+  `src/commands/fuzz-query-and-formats.test.ts`
+Upstream: not reported
+Tests: `test/vendor/just-bash/query-size.test.ts`
+
+Now: a comparison inside `sort`, `unique`, `group_by`, `min_by` or
+`contains`, and an element that `add`, `flatten`, `implode`, `index` or
+a replacement passes, is charged to a count of its own, a thousand
+times `maxJqIterations`. The arrays are capped already; the count
+bounds comparing deeply nested ones.
+
+Before: each spent an iteration, so at 100,000 of them `sort` failed
+past about 12,000 names.
+
+### xan-row-budget: each row of xan has its own iterations
+Files: `src/commands/xan/column-selection.ts`
+Upstream: not reported
+Tests: `test/vendor/just-bash/query-size.test.ts`
+
+Now: `filter`, `map`, `transform` and `flatmap` evaluate each row with a
+budget of its own; the rows are capped by `maxCsvRows`.
+
+Before: all rows shared one, so at 100,000 iterations `xan filter` ended
+with 126 past about 25,000 rows.
 
 ### jq-format-strings: format strings and one string per interpolation
 Files: `src/commands/query-engine/parser.ts`,

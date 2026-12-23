@@ -1230,7 +1230,11 @@ export class Interpreter {
           return bodyResult;
         } catch (error) {
           rethrowFatalExecutionError(error);
-          if (error instanceof ControlFlowError) {
+          // (1ctx arith-status)
+          if (
+            error instanceof ControlFlowError &&
+            !(error instanceof ArithmeticError)
+          ) {
             throw error;
           }
           return failure(
@@ -1270,7 +1274,11 @@ export class Interpreter {
           return bodyResult;
         } catch (error) {
           rethrowFatalExecutionError(error);
-          if (error instanceof ControlFlowError) {
+          // (1ctx arith-status)
+          if (
+            error instanceof ControlFlowError &&
+            !(error instanceof ArithmeticError)
+          ) {
             throw error;
           }
           const exitCode = error instanceof ArithmeticError ? 1 : 2;

@@ -2,6 +2,7 @@
 // Each command has an explicit loader function for bundler compatibility (Next.js, etc.)
 
 import { raceCancellation } from "../abort-signals.js";
+import { withStderr } from "../execution-output.js";
 import {
   getHostRoots,
   sanitizeLeakedHostDetails,
@@ -618,7 +619,8 @@ function createLazyCommand(def: LazyCommandDef): RuntimeCommand {
           getHostRoots(ctx.fs),
         );
         if (sanitizedStderr !== result.stderr) {
-          return { ...result, stderr: sanitizedStderr };
+          // (1ctx stderr-accounting)
+          return withStderr(result, sanitizedStderr);
         }
       }
 

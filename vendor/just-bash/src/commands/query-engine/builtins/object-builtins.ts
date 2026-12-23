@@ -10,7 +10,7 @@ import { ExecutionLimitError } from "../../../interpreter/errors.js";
 import { safeJsonParse } from "../../../utils/json.js";
 import {
   assertQueryResultCapacity,
-  chargeQueryWork,
+  chargeQueryScan, // (1ctx query-scans)
   type EvalContext,
 } from "../evaluator.js";
 import { formatJsonValue, formatValueForError } from "../json-output.js";
@@ -255,7 +255,7 @@ export function evalObjectBuiltin(
             continue;
           }
           const item = top.arr[top.index++];
-          chargeQueryWork(ctx);
+          chargeQueryScan(ctx);
           if (Array.isArray(item) && top.level < depth) {
             const nextLevel = top.level + 1;
             if (nextLevel > maxTraversalDepth) {

@@ -141,6 +141,11 @@ export interface ValueTraversalOptions {
   visit?: () => void;
 }
 
+/** A TOML date has no keys to compare: its text stands for it (1ctx query-dates) */
+function comparable(value: unknown): unknown {
+  return value instanceof Date ? value.toJSON() : value;
+}
+
 /**
  * Deep equality check for query values.
  * Iterative and bounded by optional depth and work callbacks to avoid V8 stack
@@ -151,6 +156,8 @@ export function deepEqual(
   b: QueryValue,
   options: ValueTraversalOptions = {},
 ): boolean {
+  a = comparable(a) as QueryValue; // (1ctx query-dates)
+  b = comparable(b) as QueryValue;
   if (a === b) return true;
   if (
     a === null ||
@@ -169,7 +176,9 @@ export function deepEqual(
     const frame = stack.pop();
     if (!frame) break;
     options.visit?.();
-    const { left, right, depth } = frame;
+    const { depth } = frame;
+    const left = comparable(frame.left); // (1ctx query-dates)
+    const right = comparable(frame.right);
     if (left === right) continue;
     if (
       left === null ||

@@ -44,6 +44,8 @@ describe("the prefix", () => {
       ["https://api.example.test/#", "query or a fragment"],
       ["https://./", "must name a host"],
       ["https://api.example.test/a%2fb/", "not a usable URL prefix"],
+      ["https://api.example.test/a%00b/", "not a usable URL prefix"],
+      ["https://.example.test/", "not a usable URL prefix"],
       ["not a url", "must be a URL"],
       ["", `at most ${MAX_PREFIX}`],
       [`https://api.example.test/${"a".repeat(MAX_PREFIX)}`, `at most`],

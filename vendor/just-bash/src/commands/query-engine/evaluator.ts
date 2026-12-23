@@ -207,6 +207,7 @@ export type Dialect = "jq" | "yq";
 export interface QueryEvaluationBudget {
   operations: number;
   callDepth: number;
+  scans?: number; // (1ctx query-scans)
 }
 
 function queryLimitError(
@@ -228,6 +229,25 @@ export function chargeQueryWork(ctx: EvalContext, count = 1): void {
     );
   }
   ctx.budget.operations += count;
+}
+
+const SCANS_PER_ITERATION = 1000;
+
+/**
+ * Charges work that only walks values the array and size caps already bound:
+ * a comparison inside a sort, an element add or index passes. It has a count
+ * of its own, since sorting 12,000 names spent every iteration
+ * (1ctx query-scans)
+ */
+export function chargeQueryScan(ctx: EvalContext, count = 1): void {
+  const scans = (ctx.budget.scans ?? 0) + count;
+  if (scans > ctx.limits.maxIterations * SCANS_PER_ITERATION) {
+    throw queryLimitError(
+      `query evaluation: too many iterations (${ctx.limits.maxIterations})`,
+      "iterations",
+    );
+  }
+  ctx.budget.scans = scans;
 }
 
 export function maxLogicalValueNodes(ctx: EvalContext): number {
@@ -1571,7 +1591,7 @@ function evalBuiltin(
 
   const traversalOptions = {
     maxDepth: ctx.limits.maxDepth,
-    visit: () => chargeQueryWork(ctx),
+    visit: () => chargeQueryScan(ctx), // (1ctx query-scans)
   };
   const boundedCompareJq = (a: QueryValue, b: QueryValue): number =>
     compareJq(a, b, traversalOptions);

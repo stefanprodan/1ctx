@@ -10,7 +10,7 @@ import { mergeToNullPrototype } from "../../../helpers/env.js";
 import { ExecutionLimitError as QueryExecutionLimitError } from "../../../interpreter/errors.js";
 import {
   assertQueryResultCapacity,
-  chargeQueryWork,
+  chargeQueryScan, // (1ctx query-scans)
   type EvalContext,
   maxLogicalValueNodes,
 } from "../evaluator.js";
@@ -222,7 +222,7 @@ export function evalArrayBuiltin(
               ),
           );
           for (const part of filtered) {
-            chargeQueryWork(ctx);
+            chargeQueryScan(ctx);
             builder.append(part as string);
           }
           return builder.build();
@@ -232,7 +232,7 @@ export function evalArrayBuiltin(
           for (const part of filtered as QueryValue[][]) {
             assertQueryResultCapacity(ctx, merged.length, part.length);
             for (const item of part) {
-              chargeQueryWork(ctx);
+              chargeQueryScan(ctx);
               merged.push(item);
             }
           }
@@ -245,7 +245,7 @@ export function evalArrayBuiltin(
           for (const part of filtered as object[]) {
             const keyCount = Object.keys(part).length;
             assertQueryResultCapacity(ctx, totalKeys, keyCount);
-            chargeQueryWork(ctx, Math.max(1, keyCount));
+            chargeQueryScan(ctx, Math.max(1, keyCount));
             totalKeys += keyCount;
           }
           // Use null-prototype to prevent prototype pollution from user-controlled JSON

@@ -8,6 +8,7 @@ import type { WordNode } from "../../ast/types.js";
 import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import { createUserRegex } from "../../regex/index.js";
 import { escapeRegex } from "../helpers/regex.js";
+import { refuseUnsupportedPattern } from "../helpers/unsupported-pattern.js";
 import type { InterpreterContext } from "../types.js";
 import type {
   ExpandPartFn,
@@ -70,6 +71,7 @@ export function applyPatternRemoval(
       return createUserRegex(`^${regexStr}`, "s").replace(value, "");
     } catch (error) {
       rethrowFatalExecutionError(error);
+      refuseUnsupportedPattern(error, regexStr); // (1ctx extglob-unsupported)
       return value;
     }
   }
@@ -87,6 +89,7 @@ export function applyPatternRemoval(
       return createUserRegex(`${regexStr}$`, "s").replace(value, "");
     } catch (error) {
       rethrowFatalExecutionError(error);
+      refuseUnsupportedPattern(error, regexStr); // (1ctx extglob-unsupported)
       return value;
     }
   }
@@ -106,6 +109,7 @@ export function applyPatternRemoval(
     return value.slice(0, value.length - suffix.length);
   } catch (error) {
     rethrowFatalExecutionError(error);
+    refuseUnsupportedPattern(error, regexStr); // (1ctx extglob-unsupported)
     return value;
   }
 }

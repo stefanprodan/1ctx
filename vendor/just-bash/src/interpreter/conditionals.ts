@@ -38,6 +38,7 @@ import { compareNumeric, isNumericOp } from "./helpers/numeric-compare.js";
 import { result as execResult, failure, testResult } from "./helpers/result.js";
 import { compareStrings, isStringCompareOp } from "./helpers/string-compare.js";
 import { evaluateStringTest, isStringTestOp } from "./helpers/string-tests.js";
+import { isUnsupportedPattern } from "./helpers/unsupported-pattern.js";
 import { evaluateVariableTest } from "./helpers/variable-tests.js";
 import type { InterpreterContext } from "./types.js";
 
@@ -570,6 +571,7 @@ export function matchPattern(
     return createUserRegex(regex, flags).test(value);
   } catch (error) {
     rethrowFatalExecutionError(error);
+    if (isUnsupportedPattern(regex)) throw error; // (1ctx extglob-unsupported)
     return false;
   }
 }

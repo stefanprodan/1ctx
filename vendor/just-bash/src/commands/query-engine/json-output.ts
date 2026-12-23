@@ -163,6 +163,12 @@ function appendJsonValue(
     return;
   }
 
+  // a TOML date writes itself, as JSON.stringify had it (1ctx query-dates)
+  if (value instanceof Date) {
+    appendJsonString(output, value.toJSON() ?? "null", options.ascii);
+    return;
+  }
+
   const compact = options.compact ?? false;
   const indentWidth = options.indent ?? 2;
   const indentUnit = options.useTab ? "\t" : " ".repeat(indentWidth);

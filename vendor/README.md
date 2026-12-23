@@ -142,11 +142,11 @@ tests fail upstream under Bun as well:
 - the `bundle` tests: they need the built `dist/`;
 - browser mode;
 - the host-disk file systems `ReadWriteFs` and `OverlayFs`, among them
-  `ReadWriteFs`'s hard-link tests and five of the `fuzz-*` tests: Bun's
+  `ReadWriteFs`'s hard-link tests and six of the `fuzz-*` tests: Bun's
   `fs.promises.open` makes a `FinalizationRegistry`, which the
-  defense-in-depth box refuses;
-- two tests of that box: Bun words one blocked global otherwise, and a
-  nested `source` loses the box's context;
+  defense-in-depth box refuses, so a script run by `source` from
+  `ReadWriteFs` is never read;
+- one test of that box: Bun words one blocked global otherwise;
 - the files that call `describe.runIf` or `it.runIf`, missing in Bun's
   vitest, which load none of their tests, or only those before the call.
 

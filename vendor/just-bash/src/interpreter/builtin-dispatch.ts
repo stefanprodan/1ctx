@@ -10,6 +10,7 @@ import {
   createCommandExecutionBudget,
   type ExecutionScope,
 } from "../execution-scope.js";
+import { withStderr } from "../execution-output.js";
 import { getFileSystemIdentity, isFileSystemIdentity } from "../fs/identity.js";
 // (1ctx readonly-errors)
 import { fsErrorCode, isReadOnlyError } from "../fs/error-words.js";
@@ -1073,8 +1074,7 @@ export async function executeExternalCommand(
         ? sanitizeLeakedHostDetails(commandResult.stderr, getHostRoots(ctx.fs))
         : commandResult.stderr;
     return {
-      ...commandResult,
-      stderr: finalStderr,
+      ...withStderr(commandResult, finalStderr), // (1ctx stderr-accounting)
       internalStdinConsumed:
         commandResult.internalStdinConsumed ??
         (stdinAccessed ? stdin.length : 0),

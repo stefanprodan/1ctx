@@ -22,7 +22,7 @@ import {
 } from "../../../regex/index.js";
 import { safeJsonParse } from "../../../utils/json.js";
 import { assertYamlNestingDepth, boundedYaml } from "../../yq/formats.js";
-import { chargeQueryWork, type Dialect, type EvalContext } from "../evaluator.js";
+import { chargeQueryScan, type Dialect, type EvalContext } from "../evaluator.js"; // (1ctx query-scans)
 import { type AstNode, parse } from "../parser.js";
 // (1ctx yq)
 import { lastPathKey, type PathTag, pathKeys } from "../path-tag.js";
@@ -88,7 +88,7 @@ function joined(parts: Iterable<string>, sep: string, ctx: EvalContext): string 
 }
 
 function traversal(ctx: EvalContext): ValueTraversalOptions {
-  return { maxDepth: ctx.limits.maxDepth, visit: () => chargeQueryWork(ctx) };
+  return { maxDepth: ctx.limits.maxDepth, visit: () => chargeQueryScan(ctx) };
 }
 
 type EvalFn = (
@@ -756,15 +756,17 @@ export function propsText(
       }
       return;
     }
-    const text = node === null || node === undefined ? "null" : String(node);
+    const text = csvText(node);
     out.append(path === "" ? `${text}\n` : `${path} = ${text}\n`);
   };
   walk(value, "");
   return out.build();
 }
 
-// a scalar as mikefarah's csv writes it
+// a scalar as mikefarah's csv and props write it, a TOML date as its text
+// (1ctx query-dates)
 function csvText(value: QueryValue): string {
+  if (value instanceof Date) return value.toJSON();
   return value === null || value === undefined ? "null" : String(value);
 }
 

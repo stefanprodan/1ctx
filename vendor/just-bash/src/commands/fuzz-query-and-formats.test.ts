@@ -152,9 +152,7 @@ describe("fuzz: query engine and structured formats (jq, yq, xan)", () => {
         {
           cmd: `jq -n '[range(30) | "${"a".repeat(500)}"] | add | length'`,
         },
-        {
-          cmd: `jq -n '[range(30) | [range(100)]] | add | length'`,
-        },
+        // (1ctx query-scans) no add of arrays: 3,000 elements are in the cap
         {
           cmd: `jq -n 'setpath([2000000]; 1) | length'`,
         },

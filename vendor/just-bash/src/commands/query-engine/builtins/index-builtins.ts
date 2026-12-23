@@ -6,7 +6,7 @@
 
 import {
   assertQueryResultCapacity,
-  chargeQueryWork,
+  chargeQueryScan, // (1ctx query-scans)
   type EvalContext,
 } from "../evaluator.js";
 import type { AstNode } from "../parser.js";
@@ -81,7 +81,7 @@ function indicesOf(
     const result: number[] = [];
     if (run.length === 0) return result;
     for (let i = 0; i + run.length <= value.length; i++) {
-      chargeQueryWork(ctx);
+      chargeQueryScan(ctx);
       if (run.every((item, j) => deepEqual(value[i + j], item))) result.push(i);
     }
     return result;
@@ -97,7 +97,7 @@ function indicesOf(
         // the second half of a surrogate pair is no code point of its own
         if (code < 0xdc00 || code > 0xdfff) points++;
       }
-      chargeQueryWork(ctx);
+      chargeQueryScan(ctx);
       assertQueryResultCapacity(ctx, result.length);
       result.push(points);
       const step = value.codePointAt(at) as number > 0xffff ? 2 : 1;

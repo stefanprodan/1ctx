@@ -51,6 +51,7 @@ import {
 } from "./helpers/loop.js";
 import { checkNamerefReadonlyError } from "./helpers/readonly.js";
 import { failure, throwExecutionLimit } from "./helpers/result.js";
+import { unsupportedPattern } from "./helpers/unsupported-pattern.js";
 import {
   type PreparedRedirections,
   withPreparedRedirections,
@@ -656,18 +657,19 @@ async function executeCaseBody(
         const patternStr = await expandWordForPattern(ctx, pattern);
         const nocasematch = ctx.state.shoptOptions.nocasematch;
         const extglob = ctx.state.shoptOptions.extglob;
-        if (
-          matchPattern(
+        try {
+          matched = matchPattern(
             value,
             patternStr,
             nocasematch,
             extglob,
             ctx.limits.maxCallDepth,
-          )
-        ) {
-          matched = true;
-          break;
+          );
+        } catch (error) {
+          rethrowFatalExecutionError(error);
+          throw unsupportedPattern(error); // (1ctx extglob-unsupported)
         }
+        if (matched) break;
       }
     }
 

@@ -3,7 +3,10 @@ import {
   latin1FromBytes,
   readBytesFrom,
 } from "../../encoding.js";
-import { ExecutionOutputAccumulator } from "../../execution-output.js";
+import {
+  ExecutionOutputAccumulator,
+  withStderr, // (1ctx stderr-accounting)
+} from "../../execution-output.js";
 import type { ExecutionScope } from "../../execution-scope.js";
 import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import { shellJoinArgs } from "../../helpers/shell-quote.js";
@@ -124,27 +127,6 @@ function commandOutcome(name: string, result: ExecResult): Outcome {
     };
   }
   return { kind: result.exitCode === 0 ? "ok" : "failed" };
-}
-
-/**
- * (1ctx xargs-gnu) A result with its stderr rewritten. The bytes the child charged
- * stay charged; only as many as the new text holds are carried as already
- * counted, so the budget is never refunded nor charged twice.
- */
-function withStderr(result: ExecResult, stderr: string): ExecResult {
-  const counted = result.internalOutputAccounting;
-  return {
-    ...result,
-    stderr,
-    ...(counted
-      ? {
-          internalOutputAccounting: {
-            stdout: counted.stdout,
-            stderr: Math.min(counted.stderr, utf8ByteLength(stderr)),
-          },
-        }
-      : {}),
-  };
 }
 
 /** (1ctx xargs-gnu) The bytes the environment takes, as GNU counts it for -s. */
