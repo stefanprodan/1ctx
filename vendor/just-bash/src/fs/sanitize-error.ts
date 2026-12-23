@@ -134,7 +134,7 @@ export function sanitizeHostErrorMessage(message: string): string {
 // (1ctx stderr-accounting) a host root only where a path starts, so a folder
 // of that name inside /knowledge keeps its path
 const UNAMBIGUOUS_HOST_LEAK_RE =
-  /node:internal\/|\bfile:\/\/\/?|(?<![^\s'"`(=:,[{])(?:\/(?:Users|private|Library|System|nix|snap|workspace)\b|\/home\/(?!user(?:[/\s'",)}\]:]|$)))|\b[A-Za-z]:[/\\]|\\\\[^\s\\]+\\[^\s'",)}\]:]+/i;
+  /node:internal\/|\bfile:\/\/\/?|(?<![^\s'"`(=:,[{<>|;])(?:\/(?:Users|private|Library|System|nix|snap|workspace)\b|\/home\/(?!user(?:[/\s'",)}\]:]|$)))|\b[A-Za-z]:[/\\]|\\\\[^\s\\]+\\[^\s'",)}\]:]+/i;
 
 const hostRootProviders: WeakMap<object, () => readonly string[]> =
   new WeakMap();
@@ -293,11 +293,11 @@ export function sanitizeLeakedHostDetails(
 
   if (hasFixedLeak) {
     sanitized = sanitized.replace(
-      /(?<![^\s'"`(=:,[{])(?:\/(?:Users|private|Library|System|nix|snap|workspace))\b[^\s'",)}\]:]*/g,
+      /(?<![^\s'"`(=:,[{<>|;])(?:\/(?:Users|private|Library|System|nix|snap|workspace))\b[^\s'",)}\]:]*/g,
       "<path>",
     );
     sanitized = sanitized.replace(
-      /(?<![^\s'"`(=:,[{])\/home\/(?!user(?:[/\s'",)}\]:]|$))[^\s'",)}\]:]+/g,
+      /(?<![^\s'"`(=:,[{<>|;])\/home\/(?!user(?:[/\s'",)}\]:]|$))[^\s'",)}\]:]+/g,
       "<path>",
     );
     sanitized = sanitized.replace(

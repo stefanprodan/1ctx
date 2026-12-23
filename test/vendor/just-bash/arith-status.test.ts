@@ -29,3 +29,16 @@ test("in an expansion it fails the statement", async () => {
   const result = await new Bash().exec("echo $((1/0)) || echo no; echo $?");
   expect(result.stdout).toBe("1\n");
 });
+
+test.each([
+  ["n=3; if ((n>=1)); then echo ge; else echo lt; fi", "ge\n"],
+  ["n=3; if ((n<=1)); then echo le; else echo gt; fi", "gt\n"],
+  ["n=3; while ((n>=1)); do echo $n; ((n-=1)); done; echo $n", "3\n2\n1\n0\n"],
+  ["n=12; ((n>>=1)); ((n<<=2)); echo $n", "24\n"],
+  ["n=13; ((n&=7)); ((n|=8)); ((n^=1)); echo $n", "12\n"],
+  ["n=13; ((n*=2)); ((n/=5)); ((n%=3)); ((n+=4)); echo $n", "6\n"],
+  ["n=3; ((n!=1)) && ((n==3)) && ((n>2&&n<4)) && echo y", "y\n"],
+])("%s", async (script, stdout) => {
+  const result = await new Bash().exec(script);
+  expect(result).toMatchObject({ stdout, stderr: "", exitCode: 0 });
+});

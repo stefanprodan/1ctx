@@ -438,6 +438,17 @@ rest of a function see it. In `$((...))` it still fails the statement.
 Before: 3.6.5 rethrew it, so `((1/0)) || echo no` printed no `no` and a
 function ended at its first failed `(( ))`.
 
+### arith-compounds: (( )) reads an operator that ends in = without spaces
+Files: `src/parser/parser.ts`
+Upstream: not reported
+Tests: `test/vendor/just-bash/arith-status.test.ts`
+
+Now: `((n>=1))`, `((n<=1))`, `((n>>=1))`, `((n&=3))` and the like work
+without spaces around the operator.
+
+Before: the text was put back together as `n> =1`, a syntax error, so
+`if ((n>=1))` took its `else` and a `while` never ran.
+
 ### extglob-unsupported: a negated extglob says it cannot be matched
 Files: `src/interpreter/helpers/unsupported-pattern.ts` (new),
   `src/interpreter/conditionals.ts`, `src/interpreter/control-flow.ts`,
@@ -2200,10 +2211,12 @@ Upstream: not reported
 Tests: `test/vendor/just-bash/toml-dates.test.ts`
 
 Now: a date read from TOML is written as a JSON string, equals another
-by that text, and prints as it in `-o props`.
+by that text, equals a string of it in yq, and prints as it in
+`-o props`.
 
-Before: it was written `{}`, so `==`, `unique`, `group_by`, `index` and
-array subtraction took all dates for one, and `-o json` lost them.
+Before: it was written `{}`, so `-o json` lost it, and 3.6.5's bounded
+writer made `==`, `unique`, `group_by` and array subtraction take all
+dates for one.
 
 ### query-scans: walking capped values spends no iterations
 Files: `src/commands/query-engine/evaluator.ts`,

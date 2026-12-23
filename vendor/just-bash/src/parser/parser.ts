@@ -1195,7 +1195,8 @@ export class Parser {
           exprStr.length > 0 &&
           !exprStr.endsWith(" ") &&
           // Don't add space before = after operators that can form compound assignments
-          !(value === "=" && /[|&^+\-*/%<>]$/.test(exprStr)) &&
+          // (1ctx arith-compounds) the token may hold more: >=1 is > and =1
+          !(value.startsWith("=") && /[|&^+\-*/%<>]$/.test(exprStr)) &&
           // Don't add space before second < or > (for << or >>)
           !(value === "<" && lastChar === "<") &&
           !(value === ">" && lastChar === ">");

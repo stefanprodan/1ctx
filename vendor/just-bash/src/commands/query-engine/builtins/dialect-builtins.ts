@@ -272,9 +272,12 @@ export function equalOperands(
   if (typeof l === "string" && typeof r === "string" && r.includes("*")) {
     return globMatch(l, r);
   }
+  // (1ctx query-dates) a date equals the string of its text
+  const comparable =
+    typeof l === typeof r || l instanceof Date || r instanceof Date;
   return (
     l === r ||
-    (typeof l === typeof r && boundedJson(l, ctx) === boundedJson(r, ctx))
+    (comparable && boundedJson(l, ctx) === boundedJson(r, ctx))
   );
 }
 

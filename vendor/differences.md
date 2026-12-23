@@ -577,6 +577,8 @@ assigned plain words to bash 5.3. Where they part:
   keeps the braces.
 - `local` ignores `-r`: `local -r x=1; x=2` and `local -Ar r=(...);
   r[b]=2` succeed, where bash says `readonly variable`.
+- Setting a readonly variable in `(( ))`, `[[ ]]` or `let` ends the
+  script with 1, as `r=2` does; bash prints the error and goes on.
 - `local -A` takes `=(...)` or no value; `local -A m+=(k v)` and
   `local -A q[key]=v` make indexed elements, and `declare -A m+=(k v)`
   drops the words on an existing associative array and makes indexed

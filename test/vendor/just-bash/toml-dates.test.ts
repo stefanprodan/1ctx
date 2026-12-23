@@ -20,6 +20,8 @@ test.each([
   [".l | unique_by(.) | length", "2\n"],
   [".r | group_by(.d) | length", "2\n"],
   [".a as $a | .l - [$a] | length", "1\n"],
+  ['.a == "2026-01-02", "2026-01-02" == .a, .a != "x"', "true\ntrue\ntrue\n"],
+  ['.r[] | select(.d == "2026-01-02") | .d', "2026-01-02\n"],
   ['.l | contains(["2026-03-01"])', "false\n"],
   [".l | index(.[1])", "1\n"],
 ])("yq '%s'", async (filter, stdout) => {

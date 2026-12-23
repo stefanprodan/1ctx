@@ -62,6 +62,18 @@ describe("a scrubbed stderr", () => {
     });
   });
 
+  test("a host path after a shell operator or a quote is hidden", async () => {
+    const bash = new Bash({
+      files: {
+        "/w/e.sh":
+          "for c in '>' '<' '|' ';' '=' '(' '\"' ':'; do echo \"E $c/Users/x/a.ts\" >&2; done\n",
+      },
+    });
+    const { stderr } = await bash.exec("bash /w/e.sh");
+    expect(stderr.match(/<path>/g)).toHaveLength(8);
+    expect(stderr).not.toContain("Users");
+  });
+
   test("a script file's stack frames are dropped, a function's stay", async () => {
     expect(await sh("bash show.sh; echo done")).toEqual({
       stdout: "done\n",
