@@ -102,6 +102,18 @@ asserts only that both paths match the same files.
 
 Before: its 4.8M evaluations passed 5 s once on a busy CI runner.
 
+### suite-timing: two tests fail by their timeout, not by a clock
+Files: `src/sandbox/Sandbox.test.ts`,
+  `src/custom-command-deadline.test.ts`
+Upstream: not reported
+Tests: none, they are upstream's own
+
+Now: `Command.kill()` stops a `sleep 60`, and `timeout 0.01` a command
+whose own deadline is 60 s, so a broken one meets the test's timeout.
+
+Before: both fallbacks were 1 s with the same exit code, told apart only
+by an elapsed time limit, which `scripts/vendor-timing.ts` takes out.
+
 ### suite-platform: tests that depend on the machine are skipped there
 Files: `src/network/allow-list/dns-rebinding-integration.test.ts`,
   `src/fs/read-write-fs/read-write-fs.mode-and-copy.test.ts`,

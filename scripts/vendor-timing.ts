@@ -3,7 +3,8 @@
 //
 // Preloaded by vendor-test.sh: takes the time out of upstream's elapsed
 // time limits, which a busy CI machine misses with nothing wrong. The
-// work still runs, and a scan gone quadratic meets the test's timeout.
+// work still runs, up to the test's own timeout. Where the limit was the
+// check, the test waits longer than that instead (suite-timing).
 
 import { plugin } from "bun";
 
