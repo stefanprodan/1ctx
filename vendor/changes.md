@@ -41,22 +41,6 @@ Before: none of them was exported.
 
 ## Build and trim
 
-### vitest-shim: the suite stubs globals and variables on Bun
-Files: `src/vitest-setup.ts`
-Upstream: not reported
-Tests: none, it lets 19 of upstream's tests run under `make vendor-test`
-
-Now: the setup file every upstream test file preloads adds
-`vi.stubGlobal`, `vi.unstubAllGlobals`, `vi.stubEnv` and
-`vi.unstubAllEnvs` where Bun's vi lacks them, with vitest's meaning: a
-stub sets the value, and unstubbing puts back what each name held before
-its first stub.
-
-Before: the 19 tests that stub `Buffer`, `fetch` or a variable failed on
-Bun alone and sat in the expected failures, so what they cover, the
-browser fallbacks, `file` on gzip, curl's stdin bytes and lazy files
-under the box, went unchecked.
-
 ### trim: the removed commands leave the registry
 Files: `src/commands/registry.ts`, `src/commands/fuzz-flags.ts`,
   `src/sandbox/fuzz-sandbox-api.test.ts`
