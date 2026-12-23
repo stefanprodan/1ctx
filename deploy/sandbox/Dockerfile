@@ -22,8 +22,8 @@ FROM ghcr.io/stefanprodan/1ctx-shell-base:trixie-cc@sha256:6da2535df6cb0588bc17e
 # so Dependabot bumps them. Bun is the root Dockerfile's, and Rust the
 # base's ripgrep build's.
 FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS bundist
-FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS godist
-FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS rustdist
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS godist
+FROM rust:1.100.1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS rustdist
 
 # node and npx run on Bun, so npm CLIs and #!/usr/bin/env node scripts
 # work. Bun is bunx only when called by that name, so npx is a wrapper.
