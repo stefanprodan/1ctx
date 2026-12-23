@@ -56,6 +56,16 @@ in `docs/sandbox-network.md`.
   calls the leases' `sandboxFailed()` (never awaited), then recycles.
   After the command's exit the answer keeps its output and exit code
   and saves nothing, so no agent runs a finished command again.
+- **Nothing is trusted from a restarted container.** The push, the
+  wrapper, the fence, the walk and the pull are each given the
+  keep-alive's pid and start time and check them first (`keep.py`, and
+  bash builtins), inside the exec they already are: a restart ends
+  every process of the container, so one check covers a whole helper.
+  Without it an empty `/knowledge` would read back as every document
+  deleted. A mismatch is a lost sandbox, as `not ready` is: a finished
+  command keeps its output and exit code and saves nothing, one not
+  begun never runs, and the others in it end the same way. The records'
+  removal needs no check: what it follows was read already.
 - **After the command, in the sandbox's turn, the fence, then a
   complete walk.** The fence runs only when no other command holds the
   sandbox, since it stops every process of the uid; a command that ends

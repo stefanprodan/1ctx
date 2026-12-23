@@ -14,7 +14,10 @@ import type {
 } from "../../../src/server/bash/index.ts";
 import { silent } from "../../../src/server/lib/log.ts";
 import { DEFAULT_LIMITS } from "../../../src/server/limits/index.ts";
-import { NameTaken } from "../../../src/server/sandbox/gateway.ts";
+import {
+  NameTaken,
+  SandboxUnavailable,
+} from "../../../src/server/sandbox/gateway.ts";
 import type {
   Connect,
   CreateSpec,
@@ -147,6 +150,31 @@ describe("the gateway's calls", () => {
       await ticks(() => ended.includes(method));
       expect(ended).toContain(method);
     }
+  });
+
+  test("a policy's load ends at once when the sandbox failed", async () => {
+    let asked = 0;
+    const transport = createRouterTransport(({ service }) => {
+      service(OpenShell, {
+        updateConfig: () => ({ version: 2 }),
+        // saved, and never reported loaded
+        getSandboxPolicyStatus: () => ({ activeVersion: 1 }),
+        getSandbox: () => {
+          asked++;
+          return { sandbox: { status: { phase: SandboxPhase.ERROR } } };
+        },
+      });
+    });
+    const error = await rejection(
+      gatewayOver(transport, () => {}).setPolicy(
+        "1ctx-x",
+        { readOnly: [], readWrite: [] },
+        {},
+        new AbortController().signal,
+      ),
+    );
+    expect(error).toBeInstanceOf(SandboxUnavailable);
+    expect(asked).toBe(1);
   });
 
   test("the adapter reads a held name as NameTaken and folds each phase", async () => {

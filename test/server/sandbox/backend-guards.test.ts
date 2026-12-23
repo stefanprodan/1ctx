@@ -225,7 +225,12 @@ describe("the sandbox's pull", () => {
         }
       },
     } as unknown as Gateway;
-    const on = { gateway, sandbox: "s", signal: new AbortController().signal };
+    const on = {
+      gateway,
+      sandbox: "s",
+      keep: { pid: 7, started: "4242" },
+      signal: new AbortController().signal,
+    };
     let failure: unknown = null;
     try {
       await pull(on, [escaped], { fileBytes: 100, totalBytes: 100 }, ["/tmp"]);
@@ -238,6 +243,6 @@ describe("the sandbox's pull", () => {
     const sent = request as ExecRequest | null;
     expect(sent?.signal.aborted).toBe(true);
     // the helper is told the cap, so it refuses the file itself
-    expect(sent?.command.slice(5)).toEqual(["100", "/tmp"]);
+    expect(sent?.command.slice(8)).toEqual(["100", "/tmp"]);
   });
 });

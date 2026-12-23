@@ -14,7 +14,6 @@
 // it, which stops them, so its trees commit once or not at all.
 
 import type {
-  Answer,
   CommandHooks,
   CommandStops,
   Job,
@@ -29,13 +28,12 @@ import { errorFields, type Log } from "../lib/log.ts";
 import type { KnowledgeCaps } from "../limits/index.ts";
 import {
   emptyManifest,
-  KEPT_FAILED,
-  KeptUnreadable,
   manifestOf,
   type Wanted,
   wantedOf,
 } from "./baseline.ts";
-import { type Execs, isFolder, push, refusal, StepFailure } from "./execs.ts";
+import { failedEnd, type Printed, RECYCLED } from "./ends.ts";
+import { type Execs, isFolder, push, restarted, StepFailure } from "./execs.ts";
 import { isGone } from "./gateway.ts";
 import type { RecycleReason, SandboxHold } from "./hold.ts";
 import { commandId, launch } from "./launch.ts";
@@ -44,14 +42,12 @@ import {
   type Docs,
   docsNow,
   movedAtCommit,
-  type Printed,
   putBack,
-  RECYCLED,
   type Rows,
   readSaved,
 } from "./save.ts";
 
-export { RECYCLED } from "./save.ts";
+export { RECYCLED } from "./ends.ts";
 
 import {
   alone,
@@ -72,7 +68,6 @@ export type BackendDeps = {
 
 export type SandboxRun = ShellBackend["run"];
 
-type Ended = Extract<Settled, { ok: false }>;
 type Landed = Extract<SettleOutcome, { landed: true }>;
 
 class Command {
@@ -127,18 +122,24 @@ class Command {
     this.on = {
       gateway: this.hold.gateway,
       sandbox: this.hold.sandbox,
+      keep: {
+        pid: this.hold.keepAlivePid,
+        started: this.hold.keepAliveStart,
+      },
       signal: this.stop.signal,
     };
   }
 
   private late = () => this.deps.clock() >= this.job.endsAt;
 
-  // a step's throw: a stop, the deadline's 124, a recycle or a failure
+  // a step's throw: a stop, the deadline's 124, a recycle or a failure;
+  // finished when the command itself had ended, so what it printed stays
   private ended(
     error: unknown,
     phase: "mount" | "run",
     notice: string,
-    printed?: Omit<Answer, "changes" | "refused">,
+    printed?: Printed,
+    finished = printed !== undefined,
   ): Settled {
     this.lost(error);
     if (this.stops.signal.aborted)
@@ -156,22 +157,9 @@ class Command {
           stopped: "deadline",
         },
       };
-    const failed = (words: string): Ended => ({
-      ok: false,
-      phase,
-      cause: "error",
-      notice,
-      error: new Error(words),
-    });
-    if (this.hold.lost.aborted) return failed(RECYCLED);
-    this.log(error);
-    if (error instanceof KeptUnreadable) return failed(KEPT_FAILED);
-    if (printed !== undefined && error instanceof StepFailure)
-      return {
-        ok: true,
-        answer: { ...printed, changes: null, refused: refusal(error) },
-      };
-    return failed("the sandbox failed, so the command saved nothing");
+    const recycled = this.hold.lost.aborted;
+    if (!recycled) this.log(error);
+    return failedEnd(error, recycled, { phase, notice, printed, finished });
   }
 
   // the gateway's word that the sandbox is gone: its lease goes now
@@ -298,11 +286,14 @@ class Command {
     const shown = { stdout: ran.stdout, stderr: ran.stderr, notice };
     // a lost launch is never tried again: the sandbox goes instead
     if (ran.code === null)
-      return this.ended(ran.error, "run", notice, {
-        ...shown,
-        exitCode: 1,
-        opened: [],
-      });
+      return this.ended(
+        ran.error,
+        "run",
+        notice,
+        { ...shown, exitCode: 1, opened: [] },
+        false,
+      );
+    if (ran.restarted) return this.ended(restarted("command"), "run", notice);
     // our deadline is the clock's, never the command's own exit 124
     const ours = this.late();
     const printed = { ...shown, exitCode: ours ? 124 : ran.code, opened: [] };
@@ -332,7 +323,6 @@ class Command {
     const saved = await readSaved(
       {
         on: this.on,
-        hold: this.hold,
         job: this.job,
         context: this.context,
         shared: this.shared,

@@ -14,11 +14,12 @@
 
 import type { SandboxNet } from "../../shared/sandbox-net.ts";
 import type { ShellCall } from "../bash/index.ts";
-import { after, type Clock, sleep, sleepUnless } from "../lib/clock.ts";
+import { type Clock, sleep, sleepUnless } from "../lib/clock.ts";
 import { errorFields, type Log } from "../lib/log.ts";
 import { DELETE_RETRY_MS, DELETE_TRIES } from "./deletes.ts";
-import type { Gateway } from "./gateway.ts";
+import { type Gateway, isGone } from "./gateway.ts";
 import type { SandboxHold } from "./hold.ts";
+import { sameKeepAlive } from "./keepalive.ts";
 import {
   type Attach,
   freshState,
@@ -47,7 +48,7 @@ export const GLOBAL_POLICY_REFUSAL =
 
 const NO_NET: SandboxNet = { mode: "off", hosts: [] };
 
-// a provider past this after its bind is not coming
+// a policy's load, or a provider after its bind, past this is not coming
 export const READY_MS = 10_000;
 const READY_POLL_MS = 50;
 
@@ -94,6 +95,7 @@ export class Network {
 
   // ready: the sandbox's network is the send's. recycled: the hold went,
   // so the caller leases again. busy: the deadline passed first.
+  // lost: the same, since the sandbox failed or restarted.
   // admitted: the other holders whose network is set up
   async configure(
     hold: SandboxHold,
@@ -101,7 +103,7 @@ export class Network {
     deadline: number,
     signal: AbortSignal,
     admitted = 0,
-  ): Promise<"ready" | "recycled" | "busy"> {
+  ): Promise<"ready" | "recycled" | "lost" | "busy"> {
     const state = (hold.network.value as NetState | null) ?? freshState();
     hold.network.value = state;
     // a send without web access has no network here either
@@ -126,11 +128,18 @@ export class Network {
     );
     try {
       // a global policy set since start replaces the sandbox's own
-      const global = await this.deps.gateway.globalPolicy(step.signal);
+      const [global, same] = await Promise.all([
+        this.deps.gateway.globalPolicy(step.signal),
+        this.same(hold, step.signal),
+      ]);
       this.deps.globalPolicy?.(global);
       if (global) {
         hold.release();
         throw new Error(GLOBAL_POLICY_REFUSAL);
+      }
+      if (!same) {
+        hold.recycle("restart");
+        return "lost";
       }
       for (const one of fresh) {
         await this.attach(hold.sandbox, one, step.signal);
@@ -143,11 +152,11 @@ export class Network {
       if (plan.key !== state.key) {
         // unknown until loaded: a failed load leaves it neither
         state.key = "";
-        await this.deps.gateway.setPolicy(
-          hold.sandbox,
-          POLICY,
-          plan.network,
+        await this.bound(
+          "the policy was not loaded in time",
           step.signal,
+          (s) =>
+            this.deps.gateway.setPolicy(hold.sandbox, POLICY, plan.network, s),
         );
         state.key = plan.key;
       }
@@ -159,8 +168,11 @@ export class Network {
         throw error;
       // what the gateway holds is unknown now: asked again next time.
       // The sandbox goes once no command holds it, so commands beside
-      // this one run on
-      hold.retire("failed");
+      // this one run on; a sandbox that failed stops them too
+      if (isGone(error)) {
+        hold.failed();
+        hold.recycle("failed");
+      } else hold.retire("failed");
       for (const one of fresh) {
         this.imported.delete(one.profile.id);
         this.providers.delete(one.provider);
@@ -171,6 +183,7 @@ export class Network {
         sandbox: hold.sandbox,
         ...errorFields(error),
       });
+      if (isGone(error)) return "lost";
       throw new Error("the sandbox network could not be set up");
     } finally {
       step.dispose();
@@ -248,22 +261,50 @@ export class Network {
     signal: AbortSignal,
   ): Promise<void> {
     const { clock, gateway } = this.deps;
-    const ctl = new AbortController();
-    const cancel = after(clock, READY_MS, () =>
-      ctl.abort(new Error("the credential was not applied in time")),
+    await this.bound(
+      "the credential was not applied in time",
+      signal,
+      async (both) => {
+        for (;;) {
+          both.throwIfAborted();
+          const state = await gateway.providers.state(sandbox, provider, both);
+          if (state === "ready") return;
+          if (state === "failed" || state === "revoked")
+            throw new Error(`the credential's provider is ${state}`);
+          await sleepUnless(clock, READY_POLL_MS, both);
+        }
+      },
     );
-    const both = AbortSignal.any([signal, ctl.signal]);
+  }
+
+  // the wait ended after READY_MS, with these words
+  private async bound<T>(
+    why: string,
+    signal: AbortSignal,
+    wait: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const { clock } = this.deps;
+    const step = bounded(clock, clock() + READY_MS, signal, why);
     try {
-      for (;;) {
-        both.throwIfAborted();
-        const state = await gateway.providers.state(sandbox, provider, both);
-        if (state === "ready") return;
-        if (state === "failed" || state === "revoked")
-          throw new Error(`the credential's provider is ${state}`);
-        await sleepUnless(clock, READY_POLL_MS, both);
-      }
+      return await wait(step.signal);
     } finally {
-      cancel();
+      step.dispose();
+    }
+  }
+
+  // the sandbox as it was made: false when it failed, or restarted,
+  // which leaves it ready under its name with empty trees
+  private async same(hold: SandboxHold, signal: AbortSignal): Promise<boolean> {
+    const keep = { pid: hold.keepAlivePid, started: hold.keepAliveStart };
+    try {
+      return await this.bound("the sandbox did not answer", signal, (s) =>
+        sameKeepAlive(this.deps.gateway, hold.sandbox, keep, s),
+      );
+    } catch (error) {
+      if (!isGone(error)) throw error;
+      // every other lease is checked soon
+      hold.failed();
+      return false;
     }
   }
 

@@ -32,9 +32,11 @@ import { encodePush, escapePath } from "../../../src/server/sandbox/frames.ts";
 import {
   fenceArgv,
   HELPER_SOURCES,
+  KEEP_LOST,
   pullArgv,
   pushArgv,
   RECORDS_EXIST,
+  RESTARTED,
   recordPaths,
   startTimeOf,
   walkArgv,
@@ -46,7 +48,16 @@ import { decodeWalk } from "../../../src/server/sandbox/walk.ts";
 const using = {
   python: Bun.which("python3") ?? "python3",
   bash: Bun.which("bash") ?? "bash",
+  proc: realpathSync(mkdtempSync(join(tmpdir(), "1ctx-proc-"))),
 };
+// the keep-alive as the server recorded it, in a folder that stands for
+// /proc, its name as hard to read as a process may make it
+const KEEP = { pid: 7, started: "4242" };
+mkdirSync(join(using.proc, "7"));
+writeFileSync(
+  join(using.proc, "7", "stat"),
+  `7 (a) S 1\n(b) S ${"0 ".repeat(18)}4242 0 0\n`,
+);
 const WIDE = { entries: 1000, nameBytes: 100_000, fileBytes: 10_000_000 };
 // a command id as the server makes them, 22 characters at least
 const idOf = (name: string) => `${name}-`.padEnd(22, "0");
@@ -54,7 +65,7 @@ const LIMITS = { entries: 1000, fileBytes: 10_000_000, totalBytes: 10_000_000 };
 
 // every base a test made, removed once the file ends; rmSync unlinks a
 // link and never follows it
-const bases: string[] = [];
+const bases: string[] = [using.proc];
 afterAll(() => {
   for (const base of bases) rmSync(base, { recursive: true, force: true });
 });
@@ -83,9 +94,44 @@ async function run(argv: string[], stdin?: Uint8Array, env = {}) {
 }
 
 const push = (roots: string[], chunk: Uint8Array) =>
-  run(pushArgv(roots, using), chunk);
+  run(pushArgv(KEEP, roots, using), chunk);
 const frame = (fields: Record<string, unknown>, data = "") =>
   new TextEncoder().encode(`${JSON.stringify(fields)}\n${data}`);
+
+test("push, walk and pull touch and print nothing in a restarted sandbox", async () => {
+  const { roots } = scratch();
+  const path = join(roots[0]!, "a.md");
+  const chunk = encodePush(
+    {
+      remove: [],
+      folders: [],
+      files: [
+        { path, mode: 0o644, mtime: 1, data: new TextEncoder().encode("a") },
+      ],
+      meta: [],
+    },
+    { roots },
+  )[0]!;
+  // another start time, and a pid that names no process
+  for (const keep of [
+    { pid: 7, started: "4243" },
+    { pid: 8, started: "4242" },
+  ]) {
+    for (const [argv, stdin] of [
+      [pushArgv(keep, roots, using), chunk],
+      [walkArgv(keep, LIMITS, roots, using)],
+      [pullArgv(keep, 100, roots, using), pullRequest([escapePath(path)])],
+    ] as const) {
+      const result = await run(argv, stdin);
+      expect([result.code, result.text, result.stderr]).toEqual([
+        KEEP_LOST,
+        "",
+        "",
+      ]);
+    }
+  }
+  expect(existsSync(path)).toBe(false);
+});
 
 describe("push helper", () => {
   test("apply every op, a large file in appended parts", async () => {
@@ -397,7 +443,7 @@ describe("walk helper", () => {
     mkdirSync(join(tmp, "d"));
     writeFileSync(join(tmp, "d", "f"), "hello");
     Bun.spawnSync(["mkfifo", join(tmp, "pipe")]);
-    const result = await run(walkArgv(LIMITS, roots, using));
+    const result = await run(walkArgv(KEEP, LIMITS, roots, using));
     expect(result.code).toBe(0);
     const walk = decodeWalk(result.stdout, roots, WIDE);
     if (!walk.ok) throw new Error(walk.reason);
@@ -417,7 +463,7 @@ describe("walk helper", () => {
     const { roots } = scratch();
     writeFileSync(join(roots[0]!, "a"), "a");
     linkSync(join(roots[0]!, "a"), join(roots[1]!, "b"));
-    const result = await run(walkArgv(LIMITS, roots, using));
+    const result = await run(walkArgv(KEEP, LIMITS, roots, using));
     const walk = decodeWalk(result.stdout, roots, WIDE);
     expect(walk.ok ? "ok" : walk.reason).toBe("linked");
   });
@@ -426,7 +472,9 @@ describe("walk helper", () => {
     const { roots } = scratch();
     for (const name of ["a", "b", "c"])
       writeFileSync(join(roots[1]!, name), "");
-    const result = await run(walkArgv({ ...LIMITS, entries: 3 }, roots, using));
+    const result = await run(
+      walkArgv(KEEP, { ...LIMITS, entries: 3 }, roots, using),
+    );
     expect(result.code).toBe(5);
     expect(result.text).toEndWith("WALK over entries 3\n");
     const walk = decodeWalk(result.stdout, roots, WIDE);
@@ -439,7 +487,7 @@ describe("walk helper", () => {
     mkdirSync(wide);
     for (let i = 0; i < 200; i++) writeFileSync(join(wide, `f${i}`), "");
     const result = await run(
-      walkArgv({ ...LIMITS, entries: 10 }, roots, using),
+      walkArgv(KEEP, { ...LIMITS, entries: 10 }, roots, using),
     );
     expect(result.code).toBe(5);
     expect(result.text).toEndWith("WALK over entries 10\n");
@@ -452,7 +500,7 @@ describe("walk helper", () => {
     writeFileSync(join(roots[1]!, "huge"), "");
     truncateSync(join(roots[1]!, "huge"), 8 * 2 ** 30);
     const result = await run(
-      walkArgv({ ...LIMITS, fileBytes: 2 ** 20 }, roots, using),
+      walkArgv(KEEP, { ...LIMITS, fileBytes: 2 ** 20 }, roots, using),
     );
     expect(result.code).toBe(5);
     expect(result.text).toEndWith(`WALK over file ${2 ** 20}\n`);
@@ -464,7 +512,7 @@ describe("walk helper", () => {
     for (const name of ["a", "b"])
       writeFileSync(join(roots[1]!, name), "x".repeat(600));
     const result = await run(
-      walkArgv({ ...LIMITS, totalBytes: 1000 }, roots, using),
+      walkArgv(KEEP, { ...LIMITS, totalBytes: 1000 }, roots, using),
     );
     expect(result.code).toBe(5);
     expect(result.text).toEndWith("WALK over bytes 1000\n");
@@ -477,7 +525,7 @@ describe("walk helper", () => {
     for (const name of ["a-gone", "b", "c-moving"])
       writeFileSync(join(tmp, name), "x".repeat(600));
     mkdirSync(join(tmp, "d-gone"));
-    const argv = walkArgv({ ...LIMITS, totalBytes: 1300 }, roots, using);
+    const argv = walkArgv(KEEP, { ...LIMITS, totalBytes: 1300 }, roots, using);
     argv[4] = `${MOVING}\n${argv[4]}`;
     const result = await run(argv);
     expect(result.code).toBe(0);
@@ -547,7 +595,7 @@ describe("pull helper", () => {
       escapePath(join(tmp, name)),
     );
     const result = await run(
-      pullArgv(LIMITS.fileBytes, roots, using),
+      pullArgv(KEEP, LIMITS.fileBytes, roots, using),
       pullRequest(asked),
     );
     expect(result.code).toBe(0);
@@ -576,7 +624,7 @@ describe("pull helper", () => {
     writeFileSync(join(tmp, "f"), "body\n");
     writeFileSync(join(tmp, "g"), "next\n");
     const asked = ["f", "g"].map((name) => escapePath(join(tmp, name)));
-    const argv = pullArgv(LIMITS.fileBytes, roots, using);
+    const argv = pullArgv(KEEP, LIMITS.fileBytes, roots, using);
     argv[4] = `${SHRINKING}\n${argv[4]}`;
     const result = await run(argv, pullRequest(asked));
     expect(result.code).toBe(0);
@@ -603,7 +651,10 @@ describe("pull helper", () => {
     const asked = ["small", "sparse"].map((name) =>
       escapePath(join(tmp, name)),
     );
-    const result = await run(pullArgv(100, roots, using), pullRequest(asked));
+    const result = await run(
+      pullArgv(KEEP, 100, roots, using),
+      pullRequest(asked),
+    );
     expect(result.code).not.toBe(0);
     expect(result.stdout.byteLength).toBeLessThan(200);
     expect(result.text).toEndWith("PULL refused size\n");
@@ -643,11 +694,38 @@ describe("wrapper", () => {
     id = idOf("c1"),
   ) {
     const argv = wrapperArgv(
+      KEEP,
       { cwd, id, open, records: s.records, under: s.under },
       using,
     );
     return run(argv, new TextEncoder().encode(text), { HOME: s.home });
   }
+
+  test("refuse to start in a restarted sandbox, and leave the command none of the check", async () => {
+    const s = setup();
+    const argv = (started: string) =>
+      wrapperArgv(
+        { pid: 7, started },
+        {
+          cwd: s.under,
+          id: idOf("k1"),
+          open: caps,
+          records: s.records,
+          under: s.under,
+        },
+        using,
+      );
+    const text = new TextEncoder().encode("echo ran; compgen -v __1ctx_s");
+    const refused = await run(argv("4243"), text, { HOME: s.home });
+    expect([refused.code, refused.text, refused.stderr]).toEqual([
+      RESTARTED.code,
+      "",
+      `${RESTARTED.line}\n`,
+    ]);
+    expect((await run(argv("4242"), text, { HOME: s.home })).text).toBe(
+      "ran\n",
+    );
+  });
 
   test("record the final cwd, and start at home when the saved one is gone", async () => {
     const s = setup();
@@ -792,6 +870,7 @@ describe("wrapper", () => {
 
   function argvBytes(s: ReturnType<typeof setup>, cwd: string) {
     const argv = wrapperArgv(
+      KEEP,
       { cwd, id: idOf("z"), open: caps, records: s.records, under: s.under },
       using,
     );
@@ -832,9 +911,10 @@ describe("fence argv", () => {
     const tail = Array.from({ length: 50 }, (_, i) => String(i + 4)).join(" ");
     expect(startTimeOf(`42 (x) Z\n1 2 3) S ${tail}\n`)).toBe("22");
     expect(startTimeOf("garbage")).toBeNull();
-    expect(fenceArgv(7, "22").slice(-2)).toEqual(["7", "22"]);
-    expect(() => fenceArgv(1, "22")).toThrow(TypeError);
-    expect(() => fenceArgv(7, "x")).toThrow(TypeError);
+    const of = (pid: number, started: string) => fenceArgv({ pid, started });
+    expect(of(7, "22").slice(-2)).toEqual(["7", "22"]);
+    expect(() => of(1, "22")).toThrow(TypeError);
+    expect(() => of(7, "x")).toThrow(TypeError);
   });
 });
 
