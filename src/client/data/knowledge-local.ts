@@ -22,8 +22,7 @@ export type KnowledgeDraft = {
 };
 
 export type DraftScope =
-  | { fileId: string }
-  | { projectId: string; folder: string };
+  { fileId: string } | { projectId: string; folder: string };
 
 export const DRAFT_PAUSE_MS = 400;
 

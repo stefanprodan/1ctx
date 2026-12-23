@@ -55,11 +55,7 @@ export type AutomationProposal =
   | { action: "suspend" | "resume" | "run"; fields: Record<string, never> };
 
 export type DraftState =
-  | "pending"
-  | "confirmed"
-  | "dismissed"
-  | "stale"
-  | "expired";
+  "pending" | "confirmed" | "dismissed" | "stale" | "expired";
 
 export type AutomationDraft = AutomationProposal & {
   id: string;

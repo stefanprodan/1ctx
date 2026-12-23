@@ -14,14 +14,10 @@ import {
 } from "./words.ts";
 
 export type KnowledgePathReason =
-  | "outside"
-  | "no-letters"
-  | "too-long"
-  | "bad-name";
+  "outside" | "no-letters" | "too-long" | "bad-name";
 
 export type KnowledgePathResult =
-  | { ok: true; name: string }
-  | { ok: false; reason: KnowledgePathReason };
+  { ok: true; name: string } | { ok: false; reason: KnowledgePathReason };
 
 const LATIN: Record<string, string> = {
   ß: "ss",

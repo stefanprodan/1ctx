@@ -81,7 +81,7 @@ Where a tool comes from:
 | git | 2.56.1 | pinned, kernel.org's tarball, with https and `git grep -P` |
 | ripgrep (`rg`) | 16.0.0 | pinned, crates.io's crate, with PCRE2 (`rg --pcre2`) |
 | jq | 1.8.2 | image, `ghcr.io/jqlang/jq` |
-| yq | 4.54.3 | image, `mikefarah/yq` |
+| yq | 4.55.1 | image, `mikefarah/yq` |
 
 The Debian packages, all from Debian:
 
@@ -142,7 +142,7 @@ The base, plus:
 
 | Tool | Version | From |
 |---|---|---|
-| Go | 1.27.4 | image, `golang`, in `/usr/local/go`, with cgo on |
+| Go | 1.27.5 | image, `golang`, in `/usr/local/go`, with cgo on |
 
 ### `rust`
 
@@ -150,7 +150,7 @@ The base, plus:
 
 | Tool | Version | From |
 |---|---|---|
-| Rust | 1.100.0 | image, `rust` (slim), with `cargo` and `rustup`, the minimal profile |
+| Rust | 1.100.1 | image, `rust` (slim), with `cargo` and `rustup`, the minimal profile |
 
 The toolchain lives in `/opt/home/.rustup` and `/opt/home/.cargo`,
 owned by the sandbox user, so `rustup` can add a target or another

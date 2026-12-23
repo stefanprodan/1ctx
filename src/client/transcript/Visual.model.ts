@@ -26,8 +26,7 @@ export type VisualTheme = {
   values: Record<string, string>;
 };
 export type VisualPost =
-  | VisualTheme
-  | { type: "paint" | "final"; html: string };
+  VisualTheme | { type: "paint" | "final"; html: string };
 export type VisualState =
   | "loading"
   | "ready"

@@ -40,11 +40,7 @@ export const CLOSE_REVOKED = 4001;
 export const CLOSE_BAD_COMMAND = 4002;
 
 export type SocketCloseCause =
-  | "backpressure"
-  | "dropped"
-  | "revoked"
-  | "shutdown"
-  | "protocol";
+  "backpressure" | "dropped" | "revoked" | "shutdown" | "protocol";
 
 export type ConnData = {
   principal: Principal;

@@ -14,10 +14,7 @@ import type { Db } from "../db/index.ts";
 // external_task's
 type RowName = WebTool | "web" | SwitchedRow;
 type SwitchedRow =
-  | WebTool
-  | typeof EMAIL_TOOL
-  | typeof AUTOMATION_TOOL
-  | "external_task";
+  WebTool | typeof EMAIL_TOOL | typeof AUTOMATION_TOOL | "external_task";
 
 export type ToolRow = {
   name: RowName;

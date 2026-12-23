@@ -40,11 +40,7 @@ export type ActivityModel = {
 };
 
 export type SelectionKey =
-  | "ArrowLeft"
-  | "ArrowRight"
-  | "ArrowUp"
-  | "ArrowDown"
-  | "Escape";
+  "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Escape";
 
 const MONTHS = [
   "Jan",

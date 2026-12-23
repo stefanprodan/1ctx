@@ -57,8 +57,7 @@ export type QueueFrame = {
 };
 
 export type SocketCommand =
-  | { type: "watch"; sessionId: string }
-  | { type: "unwatch"; sessionId: string };
+  { type: "watch"; sessionId: string } | { type: "unwatch"; sessionId: string };
 
 export type SocketEvent =
   // version is the server's build: a tab that has seen another one is

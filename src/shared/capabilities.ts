@@ -83,11 +83,9 @@ export function isCapabilityKey(value: unknown): value is string {
 export type CapabilityChange = { disable?: string[]; enable?: string[] };
 
 export type SetResult =
-  | { ok: true; set: string[] }
-  | { ok: false; error: string };
+  { ok: true; set: string[] } | { ok: false; error: string };
 export type ChangeResult =
-  | { ok: true; change: CapabilityChange }
-  | { ok: false; error: string };
+  { ok: true; change: CapabilityChange } | { ok: false; error: string };
 
 const sorted = (keys: Iterable<string>) => [...new Set(keys)].sort();
 
