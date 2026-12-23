@@ -41,9 +41,18 @@ export class StepFailure extends Error {
   constructor(
     readonly step: Step,
     readonly reason: string,
+    options?: ErrorOptions,
   ) {
-    super(`sandbox ${step} failed: ${reason}`);
+    super(`sandbox ${step} failed: ${reason}`, options);
   }
+}
+
+// A step's lost exec. A gone sandbox stays its cause, for the leases: a
+// command that already ended still answers what it printed.
+function lostExec(step: Step, error: unknown): StepFailure {
+  return error instanceof SandboxUnavailable
+    ? new StepFailure(step, "unavailable", { cause: error })
+    : new StepFailure(step, "transport");
 }
 
 // the words a refused read back saves nothing with
@@ -137,8 +146,8 @@ async function small(
     );
     return { code, stdout: out.text() };
   } catch (error) {
-    if (on.signal.aborted || error instanceof SandboxUnavailable) throw error;
-    throw new StepFailure(step, "transport");
+    if (on.signal.aborted) throw error;
+    throw lostExec(step, error);
   }
 }
 
@@ -192,8 +201,8 @@ export async function walk(
       },
     );
   } catch (error) {
-    if (on.signal.aborted || error instanceof SandboxUnavailable) throw error;
-    throw new StepFailure("walk", "transport");
+    if (on.signal.aborted) throw error;
+    throw lostExec("walk", error);
   }
   const result = decoder.end();
   if (!result.ok) throw new StepFailure("walk", result.reason);
@@ -254,8 +263,8 @@ async function pullOnce(
     );
   } catch (error) {
     if (error instanceof StepFailure) throw error;
-    if (on.signal.aborted || error instanceof SandboxUnavailable) throw error;
-    throw new StepFailure("pull", "transport");
+    if (on.signal.aborted) throw error;
+    throw lostExec("pull", error);
   }
   const result = decoder.end();
   if (!result.ok) throw new StepFailure("pull", result.reason);

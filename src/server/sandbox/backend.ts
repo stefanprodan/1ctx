@@ -36,7 +36,7 @@ import {
   wantedOf,
 } from "./baseline.ts";
 import { type Execs, isFolder, push, refusal, StepFailure } from "./execs.ts";
-import { SandboxUnavailable } from "./gateway.ts";
+import { isGone } from "./gateway.ts";
 import type { RecycleReason, SandboxHold } from "./hold.ts";
 import { commandId, launch } from "./launch.ts";
 import type { Readout } from "./readout.ts";
@@ -176,7 +176,7 @@ class Command {
 
   // the gateway's word that the sandbox is gone: its lease goes now
   private lost(error: unknown) {
-    if (!(error instanceof SandboxUnavailable) || this.reported) return;
+    if (this.reported || !isGone(error)) return;
     this.reported = true;
     this.hold.failed();
   }

@@ -280,7 +280,7 @@ no generated stubs. We have not changed its code.
 | Tag | `v0.1.9` |
 | Kept as | a plain copy: `src/`, `package.json`, `README.md`, `tsconfig.json` and its `.license`, the protos in `proto/`, the stubs in `src/gen/`, our `buf.gen.yaml` |
 | Resolved by | the `openshell-sdk` and `openshell-sdk/raw` entries of `paths` in `tsconfig.json`, pointing at `src/index.ts` and `src/raw.ts` |
-| Its packages | `@bufbuild/protobuf` 2.12.1, `@connectrpc/connect` 2.1.2 and `@connectrpc/connect-node` 2.1.2, pinned devDependencies in our `package.json`; `@bufbuild/buf` 1.71.0 and `@bufbuild/protoc-gen-es` 2.12.1 only regenerate the stubs |
+| Its packages | `@bufbuild/protobuf`, `@connectrpc/connect` and `@connectrpc/connect-node`, pinned devDependencies in our `package.json`; `@bufbuild/buf` and `@bufbuild/protoc-gen-es` only regenerate the stubs |
 
 Only `src/server/sandbox/` imports `openshell-sdk` or its three
 packages: `PACKAGE_OWNERS` in `test/structure.ts` holds it, with the

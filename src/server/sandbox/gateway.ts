@@ -175,6 +175,12 @@ export class SandboxUnavailable extends Error {
   override name = "SandboxUnavailable";
 }
 
+// a gone sandbox, thrown as it is or as the cause of a step's failure
+export function isGone(error: unknown): boolean {
+  const gone = (thrown: unknown) => thrown instanceof SandboxUnavailable;
+  return gone(error) || (error instanceof Error && gone(error.cause));
+}
+
 // a create the gateway refused since the name is held: not ours, so it
 // is never deleted by that name
 export class NameTaken extends Error {
