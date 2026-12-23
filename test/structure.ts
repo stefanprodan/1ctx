@@ -95,7 +95,7 @@ export const UNLAYERED: Record<string, string> = {
 // packages only one directory may import, by specifier or its subpaths,
 // with the directory
 export const PACKAGE_OWNERS: Record<string, string> = {
-  "openshell-sdk": "server/sandbox/",
+  "@ai-openshell/sdk": "server/sandbox/",
   "@bufbuild/protobuf": "server/sandbox/",
   "@connectrpc/connect": "server/sandbox/",
   "@connectrpc/connect-node": "server/sandbox/",

@@ -9,18 +9,18 @@
 // that ends must end the RPC, or a gateway that never answers keeps one
 // more on every probe.
 
-import { Code, type Transport } from "@connectrpc/connect";
-import {
-  createGrpcTransport,
-  Http2SessionManager,
-} from "@connectrpc/connect-node";
-import { fromConnect, SandboxClient, SdkError } from "openshell-sdk";
+import { fromConnect, SandboxClient, SdkError } from "@ai-openshell/sdk";
 import {
   SandboxPhase as Phase,
   PolicyStatus,
   SandboxRestartPolicy,
   ServiceStatus,
-} from "openshell-sdk/raw";
+} from "@ai-openshell/sdk/raw";
+import { Code, type Transport } from "@connectrpc/connect";
+import {
+  createGrpcTransport,
+  Http2SessionManager,
+} from "@connectrpc/connect-node";
 import type {
   Connect,
   CreateSpec,

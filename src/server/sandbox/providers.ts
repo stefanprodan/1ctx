@@ -5,13 +5,13 @@
 // endpointless profile per credential shape, a provider per
 // credential, its attachment to a sandbox and its readiness there.
 
-import type { Client } from "@connectrpc/connect";
-import { fromConnect } from "openshell-sdk";
+import { fromConnect } from "@ai-openshell/sdk";
 import {
   type OpenShell,
   ProviderProfileCategory,
   ProviderReadinessState,
-} from "openshell-sdk/raw";
+} from "@ai-openshell/sdk/raw";
+import type { Client } from "@connectrpc/connect";
 import type { Gateway, ProviderState } from "./gateway.ts";
 
 const READINESS: Partial<Record<ProviderReadinessState, ProviderState>> = {

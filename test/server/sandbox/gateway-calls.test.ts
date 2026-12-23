@@ -6,8 +6,8 @@
 // and the probe sweeps labelled leftovers now and then on its own.
 
 import { describe, expect, test } from "bun:test";
+import { OpenShell, SandboxPhase } from "@ai-openshell/sdk/raw";
 import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
-import { OpenShell, SandboxPhase } from "openshell-sdk/raw";
 import type {
   CommandCredential,
   ShellCall,
