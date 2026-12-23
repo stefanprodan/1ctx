@@ -4,7 +4,11 @@
  * Handles index, rindex, and indices functions for finding positions in arrays/strings.
  */
 
-import type { EvalContext } from "../evaluator.js";
+import {
+  assertQueryResultCapacity,
+  chargeQueryWork,
+  type EvalContext,
+} from "../evaluator.js";
 import type { AstNode } from "../parser.js";
 import type { QueryValue } from "../value-operations.js";
 
@@ -77,6 +81,7 @@ function indicesOf(
     const result: number[] = [];
     if (run.length === 0) return result;
     for (let i = 0; i + run.length <= value.length; i++) {
+      chargeQueryWork(ctx);
       if (run.every((item, j) => deepEqual(value[i + j], item))) result.push(i);
     }
     return result;
@@ -92,6 +97,8 @@ function indicesOf(
         // the second half of a surrogate pair is no code point of its own
         if (code < 0xdc00 || code > 0xdfff) points++;
       }
+      chargeQueryWork(ctx);
+      assertQueryResultCapacity(ctx, result.length);
       result.push(points);
       const step = value.codePointAt(at) as number > 0xffff ? 2 : 1;
       at = value.indexOf(needle, at + step);

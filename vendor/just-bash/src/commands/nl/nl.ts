@@ -9,6 +9,7 @@
 
 // (1ctx readonly-errors)
 // (1ctx readonly-errors)
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import { fsErrorCode } from "../../fs/error-words.js";
 import { decodeBytesToUtf8, utf8ByteLength } from "../../encoding.js";
 import { ExecutionLimitError } from "../../interpreter/errors.js";
@@ -350,6 +351,7 @@ export const nl: RuntimeCommand = {
         try {
           content = await ctx.fs.readFile(filePath);
         } catch (error) {
+          rethrowFatalExecutionError(error);
           if (fsErrorCode(error) !== "EFBIG") throw error;
           return {
             exitCode: 1,

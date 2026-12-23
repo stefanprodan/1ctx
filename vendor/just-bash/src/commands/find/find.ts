@@ -1,6 +1,8 @@
+import { nullPrototype } from "../query-engine/safe-object.js";
 import { utf8ByteLength } from "../../encoding.js";
 import { ExecutionOutputAccumulator } from "../../execution-output.js";
 import type { ExecutionScope } from "../../execution-scope.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 // (1ctx readonly-errors)
 import {
   fsErrorCode,
@@ -148,7 +150,7 @@ function statWords(error: unknown): string {
 
 // (1ctx find-diagnostics) GNU find's C-locale quoting, not shell quoting.
 function diagnosticPath(path: string): string {
-  const escapes: Record<number, string> = {
+  const escapes = nullPrototype<Record<number, string>>({
     7: "\\a",
     8: "\\b",
     9: "\\t",
@@ -158,7 +160,7 @@ function diagnosticPath(path: string): string {
     13: "\\r",
     39: "\\'",
     92: "\\\\",
-  };
+  });
   let quoted = "'";
   for (const byte of new TextEncoder().encode(path)) {
     quoted +=
@@ -406,6 +408,7 @@ export const findCommand: RuntimeCommand = {
         const refStat = await ctx.fs.stat(refFullPath);
         newerRefTimes.set(refPath, refStat.mtime?.getTime() ?? Date.now());
       } catch (error) {
+        rethrowFatalExecutionError(error);
         // (1ctx find-exec) GNU fails before the walk
         return {
           stdout: "",
@@ -529,20 +532,25 @@ export const findCommand: RuntimeCommand = {
       let now: Awaited<ReturnType<typeof ctx.fs.lstat>>;
       try {
         now = await ctx.fs.lstat(fullPath);
-      } catch {
+      } catch (error) {
+        rethrowFatalExecutionError(error);
         return fail("No such file or directory");
       }
       if (wasDirectory && !now.isDirectory) return fail("Not a directory");
       if (!wasDirectory && now.isDirectory) return fail("Is a directory");
       if (parentReal !== undefined) {
         const parent = fullPath.slice(0, fullPath.lastIndexOf("/")) || "/";
-        const real = await ctx.fs.realpath(parent).catch(() => undefined);
+        const real = await ctx.fs.realpath(parent).catch((error) => {
+          rethrowFatalExecutionError(error);
+          return undefined;
+        });
         if (real !== parentReal) return fail("No such file or directory");
       }
       try {
         await ctx.fs.rm(fullPath, { recursive: false });
         return true;
       } catch (e) {
+        rethrowFatalExecutionError(e);
         // (1ctx readonly-errors) the words, never the backend's own path
         return fail(
           isReadOnlyError(e)
@@ -583,7 +591,8 @@ export const findCommand: RuntimeCommand = {
             ? await ctx.fs.stat(basePath)
             : await ctx.fs.lstat(basePath);
           if (slashed && !start.isDirectory) startProblem = "Not a directory";
-        } catch {
+        } catch (error) {
+          rethrowFatalExecutionError(error);
           startProblem = "No such file or directory";
         }
       }
@@ -706,6 +715,7 @@ export const findCommand: RuntimeCommand = {
             traceCounters.statCalls++;
             traceCounters.statTime += Date.now() - statStart;
           } catch (error) {
+            rethrowFatalExecutionError(error);
             // (1ctx find-links find-diagnostics) a link that loops is GNU's
             // quoted error, not a missing file
             if (followed && !isMissing(error)) {
@@ -802,6 +812,7 @@ export const findCommand: RuntimeCommand = {
               entries = await ctx.fs.readdir(currentPath);
             }
           } catch (error) {
+            rethrowFatalExecutionError(error);
             // GNU find names the directory it could not read and carries on,
             // exiting 1 at the end. Throwing here instead turned one unreadable
             // directory into an empty result for the whole search, and on a
@@ -989,6 +1000,7 @@ export const findCommand: RuntimeCommand = {
         try {
           stat = await readEntry();
         } catch (error) {
+          rethrowFatalExecutionError(error);
           if (followed && !isMissing(error)) {
             await liveDiagnostic(relativeOf(currentPath), statWords(error));
           }
@@ -1032,6 +1044,7 @@ export const findCommand: RuntimeCommand = {
           try {
             now = await readEntry();
           } catch (error) {
+            rethrowFatalExecutionError(error);
             await liveDiagnostic(relativePath, readWords(error));
             return null;
           }
@@ -1048,6 +1061,7 @@ export const findCommand: RuntimeCommand = {
                   )
                 : await ctx.fs.readdir(currentPath);
           } catch (error) {
+            rethrowFatalExecutionError(error);
             await liveDiagnostic(relativePath, readWords(error));
             return null;
           }
@@ -1116,6 +1130,7 @@ export const findCommand: RuntimeCommand = {
                 try {
                   return (await ctx.fs.readdir(currentPath)).length === 0;
                 } catch (error) {
+                  rethrowFatalExecutionError(error);
                   await liveDiagnostic(relativePath, readWords(error));
                   return false;
                 }

@@ -53,7 +53,7 @@ Every compiled regex except a fixed-string list is capped at 16 KiB;
 fixed-string lists assembled by grep and rg get 256 KiB. The GNU tools,
 ripgrep and bash have no such cap. Past either cap, the execution limit
 ends the whole script with exit 126 in grep, rg (an ignore-file line
-included), `[[ =~ ]]`, `expr` and `find -regex`; sed, awk and jq fail
+included, itself refused past 32 KiB), `[[ =~ ]]`, `expr` and `find -regex`; sed, awk and jq fail
 the command alone. The script-ending exit 126 also discards its writes
 to `/knowledge` and `/tmp`, as `docs/bash.md`, "The writable trees,"
 specifies.
@@ -154,12 +154,15 @@ tests with Bun's own mocks. Where the command parts from curl:
 - `-v` writes its trace to stdout, not stderr, and still echoes the
   body there with `-o` or `-O`. A `-D -` header block precedes that
   output; `-w` follows it once.
-- Cross-origin redirects strip caller-supplied `Authorization` and
-  `Cookie`, curl's default without `--location-trusted`, which we do
-  not support. Other caller headers remain. Managed credentials are
-  separate: every hop is signed only under its chosen prefix.
-- Once stripped, caller Authorization and Cookie stay stripped for the
-  rest of the chain; curl 8.21 sends them again on a return to the
+- Cross-origin redirects strip caller-supplied `Authorization`,
+  `Proxy-Authorization` and `Cookie`, curl's default without
+  `--location-trusted`, which we do not support. Other caller headers
+  remain. Managed credentials are separate: every hop is signed only
+  under its chosen prefix.
+- The headers of a whole redirect chain are held to 256 entries and
+  64 KiB; curl takes more.
+- Once stripped, caller credentials stay stripped for the rest of the
+  chain; curl 8.21 sends them again on a return to the
   first host.
 - A redirect to a URL containing `user:pass@` is followed with that
   userinfo intact at fetch. These are server-selected credentials,
@@ -565,6 +568,9 @@ to GNU sed 4.10. Where they part:
 - `\\` followed by a newline in a replacement writes a newline, as
   BusyBox sed does (`s/a/x\\<newline>y/` gives `x`, a newline, `yb`);
   GNU sed refuses it with `unterminated 's' command`, exit 1.
+- A `w` file that is a symbolic link is replaced by a file, and so are
+  the outputs of `sort -o` and `yq -i`: upstream 3.6.5 never writes
+  through a link there. GNU's sed and sort write the file it names.
 
 ## Where our read and mapfile still differ from bash
 

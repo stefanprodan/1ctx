@@ -5,7 +5,9 @@
  * as $'\n' outside them.
  */
 
-const NAMED: Record<string, string> = {
+import { nullPrototype } from "../query-engine/safe-object.js";
+
+const NAMED = nullPrototype<Record<string, string>>({
   "\x07": "a",
   "\b": "b",
   "\f": "f",
@@ -13,7 +15,7 @@ const NAMED: Record<string, string> = {
   "\r": "r",
   "\t": "t",
   "\v": "v",
-};
+});
 
 function isControl(c: string): boolean {
   const code = c.charCodeAt(0);

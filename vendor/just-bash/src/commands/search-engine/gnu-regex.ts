@@ -8,7 +8,7 @@
 export type GnuMode = "basic" | "extended";
 
 /** A pattern GNU grep refuses, or one RE2 cannot run; exit status 2. */
-export class GnuPatternError extends Error {
+export class GnuPatternError extends SyntaxError {
   /** which of several patterns it was, set by the caller that joins them */
   index?: number;
 }

@@ -1,6 +1,7 @@
 import { BoundedStringBuilder } from "../../bounded-builder.js";
 import { ExecutionLimitError } from "../../interpreter/errors.js";
 // (1ctx jq-compare jq-infinity)
+import type { EvalContext } from "./evaluator.js"; // (1ctx query-dialect)
 import { jqJson, type QueryValue, sortedKeys } from "./value-operations.js";
 
 export interface JsonOutputOptions {
@@ -31,6 +32,110 @@ export function formatJsonValue(
   );
   appendJsonValue(output, value, options, 0);
   return output.build();
+}
+
+/**
+ * A value as compact JSON within the query's string limit, its keys sorted
+ * on request, for the builtins of our own files (1ctx query-dialect)
+ */
+export function boundedJson(
+  value: QueryValue,
+  ctx: EvalContext,
+  options: JsonOutputOptions = {},
+): string {
+  return formatJsonValue(
+    value,
+    Math.min(ctx.limits.maxStringLength, ctx.limits.maxOutputSize),
+    { compact: true, limitKind: "string_length", ...options },
+  );
+}
+
+/**
+ * Format a short bounded preview of a QueryValue for error messages without
+ * expanding shared DAGs or huge strings into multi-megabyte allocations.
+ */
+export function formatValueForError(
+  value: QueryValue,
+  maxPreviewBytes = 64,
+): string {
+  try {
+    return formatJsonValue(value, maxPreviewBytes, {
+      compact: true,
+      limitKind: "string_length",
+    });
+  } catch (e) {
+    if (e instanceof ExecutionLimitError) {
+      if (Array.isArray(value)) return "[...]";
+      if (value !== null && typeof value === "object") return "{...}";
+      if (typeof value === "string") return `"${value.slice(0, 16)}..."`;
+      return "...";
+    }
+    throw e;
+  }
+}
+
+/**
+ * Coerce a QueryValue to string within maxBytes without triggering unbounded
+ * Array.prototype.toString() DAG expansion or null-prototype TypeError.
+ */
+export function coerceStringBounded(
+  value: QueryValue,
+  maxBytes: number,
+): string {
+  if (typeof value === "string") return value;
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return String(value);
+  }
+  if (!Array.isArray(value)) {
+    return "[object Object]";
+  }
+  const builder = new BoundedStringBuilder(
+    maxBytes,
+    "query string coercion",
+    () =>
+      new ExecutionLimitError(
+        `query string size limit exceeded (${maxBytes} bytes)`,
+        "string_length",
+      ),
+  );
+  const stack: Array<{ arr: QueryValue[]; index: number }> = [
+    { arr: value, index: 0 },
+  ];
+  let needComma = false;
+  while (stack.length > 0) {
+    const top = stack[stack.length - 1];
+    if (top.index >= top.arr.length) {
+      stack.pop();
+      continue;
+    }
+    const item = top.arr[top.index++];
+    if (Array.isArray(item)) {
+      if (item.length === 0) {
+        if (needComma) builder.append(",");
+        needComma = true;
+      } else {
+        stack.push({ arr: item, index: 0 });
+      }
+    } else {
+      if (needComma) builder.append(",");
+      needComma = true;
+      if (item === null || item === undefined) {
+        // Matches JS Array.prototype.toString(): null/undefined become ""
+      } else if (typeof item === "string") {
+        builder.append(item);
+      } else if (typeof item === "number" || typeof item === "boolean") {
+        builder.append(String(item));
+      } else {
+        builder.append("[object Object]");
+      }
+    }
+  }
+  return builder.build();
 }
 
 function appendJsonValue(

@@ -132,6 +132,7 @@ export async function closeOutputs(ctx: AwkRuntimeContext): Promise<void> {
     ) {
       throw error;
     }
+    // leaf-catch: thrown once the pipes have run
     failure = { error };
   }
   await closePipes(ctx);

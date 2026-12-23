@@ -1,3 +1,4 @@
+import { nullPrototype } from "../query-engine/safe-object.js";
 import { decodeBytesToUtf8, utf8ByteLength } from "../../encoding.js";
 import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 // (1ctx walk-links)
@@ -364,7 +365,7 @@ const SPECS = {
 
 const COLOR: OptionSpec = { arg: "optional", apply: (o, v) => color(o, v) };
 
-const LONG: Record<string, OptionSpec> = {
+const LONG = nullPrototype<Record<string, OptionSpec>>({
   "extended-regexp": SPECS.E,
   "fixed-strings": SPECS.F,
   "basic-regexp": SPECS.G,
@@ -441,7 +442,7 @@ const LONG: Record<string, OptionSpec> = {
     apply: (o, v) => o.excludeDirPatterns.push(v.replace(/(.)\/+$/, "$1")),
   },
   help: { arg: "none", apply: flag((o) => (o.help = true)) },
-};
+});
 
 /**
  * (1ctx grep) GNU grep's getopt_long: options may follow operands, `--` ends

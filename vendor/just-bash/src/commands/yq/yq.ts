@@ -10,15 +10,20 @@
 
 import { BoundedStringBuilder } from "../../bounded-builder.js";
 import { decodeBytesToUtf8, utf8ByteLength } from "../../encoding.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 // (1ctx readonly-errors)
 import {
   fsErrorWords,
   readErrorWords,
   writeRefusalWords,
 } from "../../fs/error-words.js";
+import { writeFileReplacingSymlink } from "../../fs/safe-write.js";
 import { sanitizeErrorMessage } from "../../fs/sanitize-error.js";
 import { processEnv } from "../../helpers/env.js";
-import { ExecutionLimitError } from "../../interpreter/errors.js";
+import {
+  ExecutionAbortedError,
+  ExecutionLimitError,
+} from "../../interpreter/errors.js";
 import {
   assertDefenseContext,
   awaitWithDefenseContext,
@@ -715,9 +720,7 @@ export const yqCommand: RuntimeCommand = {
           ctx.fs.readFile(resolvedFilePath),
         );
       } catch (e) {
-        if (e instanceof SecurityViolationError) {
-          throw e;
-        }
+        rethrowFatalExecutionError(e);
         return {
           stdout: "",
           // (1ctx readonly-errors) a file over the read limit says so
@@ -884,7 +887,7 @@ export const yqCommand: RuntimeCommand = {
         // (1ctx readonly-errors)
         await writeInPlace(files[0], () =>
           withDefenseContext("in-place write", () =>
-            ctx.fs.writeFile(filePath, text),
+            writeFileReplacingSymlink(ctx.fs, filePath, text),
           ),
         );
         return {
@@ -921,7 +924,7 @@ export const yqCommand: RuntimeCommand = {
         // (1ctx readonly-errors)
         await writeInPlace(files[0], () =>
           withDefenseContext("in-place write", () =>
-            ctx.fs.writeFile(filePath, printed),
+            writeFileReplacingSymlink(ctx.fs, filePath, printed),
           ),
         );
         return {
@@ -957,6 +960,7 @@ export const yqCommand: RuntimeCommand = {
       if (chunks) chunksOf.set(result, chunks);
       return result;
     } catch (e) {
+      // leaf-catch: failed() rethrows an abort or a violation
       return failed(e);
     }
   },
@@ -1015,7 +1019,7 @@ async function readLoads(
           : { text },
       );
     } catch (e) {
-      if (e instanceof SecurityViolationError) throw e;
+      rethrowFatalExecutionError(e);
       loads.set(name, {
         error: `failed to load ${name}: no such file or directory`,
       });
@@ -1091,7 +1095,7 @@ async function runEvalAll(
             ctx.fs.readFile(path),
           );
         } catch (e) {
-          if (e instanceof SecurityViolationError) throw e;
+          rethrowFatalExecutionError(e);
           return {
             stdout: "",
             // (1ctx readonly-errors) a file over the read limit says so
@@ -1245,7 +1249,7 @@ async function runEvalAll(
       // (1ctx readonly-errors)
       await writeInPlace(names[file], () =>
         withDefenseContext("in-place write", () =>
-          ctx.fs.writeFile(source.path, text),
+          writeFileReplacingSymlink(ctx.fs, source.path, text),
         ),
       );
     }
@@ -1255,6 +1259,7 @@ async function runEvalAll(
       exitCode: options.exitStatus && missed(records) ? 1 : 0,
     };
   } catch (e) {
+    // leaf-catch: failed() rethrows an abort or a violation
     return failed(e);
   }
 }
@@ -1269,6 +1274,7 @@ async function writeInPlace(
   try {
     await write();
   } catch (e) {
+    rethrowFatalExecutionError(e);
     const words = writeRefusalWords(e);
     if (words === undefined) throw e;
     throw new InPlaceRefusal(`${name}: ${words}`);
@@ -1277,7 +1283,10 @@ async function writeInPlace(
 
 /** The answer for an error the run stopped on. */
 function failed(e: unknown): ExecResult {
-  if (e instanceof SecurityViolationError) {
+  if (
+    e instanceof SecurityViolationError ||
+    e instanceof ExecutionAbortedError
+  ) {
     throw e;
   }
   // (1ctx readonly-errors)
@@ -1660,6 +1669,7 @@ async function writeSplit(
       maxSourceLength: ctx.limits.maxStringLength,
     });
   } catch (e) {
+    rethrowFatalExecutionError(e);
     return {
       stdout: "",
       stderr: `Error: bad split document expression: ${sanitizeErrorMessage((e as Error).message)}\n`,
@@ -1705,13 +1715,14 @@ async function writeSplit(
         withDefenseContext("split write", async () => {
           const folder = path.slice(0, path.lastIndexOf("/"));
           if (folder) await ctx.fs.mkdir(folder, { recursive: true });
-          await ctx.fs.writeFile(path, chunk.text);
+          await writeFileReplacingSymlink(ctx.fs, path, chunk.text);
         }),
       );
     }
   } catch (e) {
     if (
       e instanceof SecurityViolationError ||
+      e instanceof ExecutionAbortedError ||
       e instanceof ExecutionLimitError ||
       e instanceof InPlaceRefusal
     ) {

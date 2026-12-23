@@ -6,6 +6,8 @@
  * are not here.
  */
 
+import { nullPrototype } from "./query-engine/safe-object.js";
+
 const COREUTILS = [
   "base64",
   "basename",
@@ -74,7 +76,7 @@ const BASH: Version = {
   follows: "GNU bash 5.3",
 };
 
-const VERSIONS: Record<string, Version> = {
+const VERSIONS = nullPrototype<Record<string, Version>>({
   ...Object.fromEntries(
     COREUTILS.map((name) => [
       name,
@@ -170,7 +172,7 @@ const VERSIONS: Record<string, Version> = {
     line: "xan 0.61.0",
     follows: "xan 0.61.0",
   },
-};
+});
 
 /** The version text when the first argument asks for it, else null. */
 export function versionAnswer(name: string, args: string[]): string | null {

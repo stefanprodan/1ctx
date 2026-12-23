@@ -2,7 +2,12 @@
  * Regex building utilities for search commands
  */
 
-import { createUserRegex, type UserRegex } from "../../regex/index.js";
+import { ExecutionLimitError } from "../../interpreter/errors.js";
+import {
+  createUserRegex,
+  DEFAULT_MAX_REGEX_PATTERN_LENGTH,
+  type UserRegex,
+} from "../../regex/index.js";
 import { GnuPatternError, translateGnu } from "./gnu-regex.js";
 import { type Condition, translatePcre } from "./pcre.js";
 import { translateRust } from "./rust-regex.js";
@@ -24,6 +29,9 @@ const POSIX_CLASS_MAP = new Map<string, string>([
   ["ascii", "\\x00-\\x7F"],
   ["word", "a-zA-Z0-9_"],
 ]);
+
+// @banned-pattern-ignore: static invariant derived from the longest key in POSIX_CLASS_MAP ("xdigit")
+const MAX_POSIX_CLASS_NAME_LENGTH = 6;
 
 export type RegexMode = "basic" | "extended" | "fixed" | "perl";
 
@@ -97,6 +105,8 @@ export interface PreFilter {
 function transformPosixCharacterClasses(pattern: string): string {
   let result = "";
   let i = 0;
+  // Monotonic cache for the next `:]` index (-2 = unknown, -1 = none left)
+  let nextClosePosix = -2;
 
   while (i < pattern.length) {
     // Check for word boundary extensions [[:<:]] and [[:>:]]
@@ -136,18 +146,24 @@ function transformPosixCharacterClasses(pattern: string): string {
       while (i < pattern.length && pattern[i] !== "]") {
         // Check for POSIX character class [[:name:]]
         if (
+          nextClosePosix !== -1 &&
           pattern[i] === "[" &&
           i + 1 < pattern.length &&
           pattern[i + 1] === ":"
         ) {
-          // Find the closing :]
-          const closeIdx = pattern.indexOf(":]", i + 2);
-          if (closeIdx !== -1) {
-            const className = pattern.slice(i + 2, closeIdx);
+          // Find the closing :] using the monotonic cursor
+          if (nextClosePosix < i + 2) {
+            nextClosePosix = pattern.indexOf(":]", i + 2);
+          }
+          if (
+            nextClosePosix !== -1 &&
+            nextClosePosix - (i + 2) <= MAX_POSIX_CLASS_NAME_LENGTH
+          ) {
+            const className = pattern.slice(i + 2, nextClosePosix);
             const replacement = POSIX_CLASS_MAP.get(className);
             if (replacement) {
               bracketExpr += replacement;
-              i = closeIdx + 2;
+              i = nextClosePosix + 2;
               continue;
             }
           }
@@ -216,7 +232,16 @@ export function buildPatterns(
   let conditions: Condition[] = [];
   let wordStart = false;
   let wordEnd = false;
+  // (1ctx fixed-list-cap) a fixed list has its own limit, checked at compile
+  const fixed = options.mode === "fixed" || options.fixedStrings;
   const sources = patterns.map((pattern, index) => {
+    // the rewrites below are not all linear, so the limit comes first
+    if (!fixed && pattern.length > DEFAULT_MAX_REGEX_PATTERN_LENGTH) {
+      throw new ExecutionLimitError(
+        `regular expression pattern length limit exceeded (${DEFAULT_MAX_REGEX_PATTERN_LENGTH})`,
+        "string_length",
+      );
+    }
     if (options.pcre) {
       // (1ctx grep) quotes, code points and (?x) first, then PCRE2's syntax
       const source = handleInlineModifiers(
@@ -333,10 +358,7 @@ export function buildPatterns(
     regex: createUserRegex(regexPattern, flags, {
       longest: options.mode !== "perl",
       // (1ctx fixed-list-cap) Fixed lists are bounded apart from regex source.
-      maxPatternLength:
-        options.mode === "fixed" || options.fixedStrings
-          ? FIXED_LIST_PATTERN_LENGTH
-          : undefined,
+      maxPatternLength: fixed ? FIXED_LIST_PATTERN_LENGTH : undefined,
     }),
     conditions: conditions.map(({ source, negated }) => ({
       regex: createUserRegex(

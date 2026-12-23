@@ -5,7 +5,9 @@
  * does. A header's time is the file's in the sandbox's TZ.
  */
 
-const C_ESCAPES: Record<string, string> = {
+import { nullPrototype } from "../query-engine/safe-object.js";
+
+const C_ESCAPES = nullPrototype<Record<string, string>>({
   "\x07": "\\a",
   "\b": "\\b",
   "\t": "\\t",
@@ -13,7 +15,7 @@ const C_ESCAPES: Record<string, string> = {
   "\v": "\\v",
   "\f": "\\f",
   "\r": "\\r",
-};
+});
 
 function isControl(code: number): boolean {
   return code < 0x20 || code === 0x7f;

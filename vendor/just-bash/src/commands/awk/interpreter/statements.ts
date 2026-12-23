@@ -4,6 +4,8 @@
  * Async statement executor supporting file I/O operations.
  */
 
+import { utf8ByteLength } from "../../../encoding.js";
+import { rethrowFatalExecutionError } from "../../../fatal-execution-error.js";
 // (1ctx readonly-errors)
 import { writeRefusalWords } from "../../../fs/error-words.js";
 import { ExecutionLimitError } from "../../../interpreter/errors.js";
@@ -320,9 +322,21 @@ async function writeToFile(
     checkAwkOutputSize(ctx);
     return;
   }
+  const textBytes = utf8ByteLength(text);
+  if (
+    ctx.maxOutputSize > 0 &&
+    textBytes > ctx.maxOutputSize - ctx.fileWriteBytes
+  ) {
+    throw new ExecutionLimitError(
+      `awk: output size limit exceeded (${ctx.maxOutputSize} bytes)`,
+      "output_size",
+    );
+  }
+  ctx.fileWriteBytes += textBytes;
   try {
     await writeFile(ctx, fs.resolvePath(ctx.cwd, filename), redirect, text);
   } catch (error) {
+    rethrowFatalExecutionError(error);
     // (1ctx readonly-errors) gawk's fatal error for a file it cannot open
     const words = writeRefusalWords(error);
     if (words === undefined) throw error;

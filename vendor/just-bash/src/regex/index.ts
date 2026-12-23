@@ -20,7 +20,7 @@ export {
   createUserRegex,
   DEFAULT_MAX_REGEX_PATTERN_LENGTH,
   // (1ctx regex-builtins)
-  stepPastEmpty,
+  advanceZeroLengthIndex,
   type RegexLike,
   type ReplaceCallback,
   UserRegex,

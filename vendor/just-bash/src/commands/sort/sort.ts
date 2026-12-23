@@ -1,4 +1,8 @@
 import { decodeBytesToUtf8 } from "../../encoding.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
+import { writeFileReplacingSymlink } from "../../fs/safe-write.js";
+import { sanitizeErrorMessage } from "../../fs/sanitize-error.js";
+import { getErrorMessage } from "../../interpreter/helpers/errors.js";
 // (1ctx readonly-errors)
 import { writeRefusalWords } from "../../fs/error-words.js";
 import type {
@@ -218,11 +222,13 @@ export const sortCommand: RuntimeCommand = {
     if (options.outputFile) {
       const outPath = ctx.fs.resolvePath(ctx.cwd, options.outputFile);
       try {
-        await ctx.fs.writeFile(outPath, output);
+        await writeFileReplacingSymlink(ctx.fs, outPath, output);
       } catch (error) {
+        rethrowFatalExecutionError(error);
         // (1ctx readonly-errors) GNU sort's words for an output it cannot open
-        const words = writeRefusalWords(error);
-        if (words === undefined) throw error;
+        const words =
+          writeRefusalWords(error) ??
+          sanitizeErrorMessage(getErrorMessage(error));
         return {
           stdout: "",
           stderr: `sort: open failed: ${options.outputFile}: ${words}\n`,

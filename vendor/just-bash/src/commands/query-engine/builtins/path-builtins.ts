@@ -9,6 +9,7 @@ import {
   assertQueryResultCapacity,
   chargeQueryWork,
   type EvalContext,
+  maxLogicalValueNodes,
 } from "../evaluator.js";
 import type { AstNode } from "../parser.js";
 import {
@@ -20,7 +21,7 @@ import {
   setPathValue,
 } from "../path-expressions.js";
 import { asQueryRecord } from "../safe-object.js";
-import type { QueryValue } from "../value-operations.js";
+import { type QueryValue, registerCompoundValue } from "../value-operations.js";
 
 type EvalFn = (
   value: QueryValue,
@@ -119,7 +120,12 @@ export function evalPathBuiltin(
       for (const path of evaluate(value, args[0], ctx)) {
         for (const newVal of evaluate(value, args[1], ctx)) {
           assertQueryResultCapacity(ctx, out.length);
-          out.push(setPathValue(value, path, newVal, ctx));
+          out.push(
+            registerCompoundValue(
+              setPathValue(value, path, newVal, ctx),
+              maxLogicalValueNodes(ctx),
+            ),
+          );
         }
       }
       return out;

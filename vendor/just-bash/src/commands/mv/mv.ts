@@ -1,3 +1,4 @@
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 // (1ctx readonly-errors)
 import {
   fsErrorCode,
@@ -6,16 +7,13 @@ import {
   writeRefusalWords,
 } from "../../fs/error-words.js";
 import { isSameOrDescendantPath } from "../../fs/path-utils.js";
+import { sanitizeErrorMessage } from "../../fs/sanitize-error.js";
 import {
   compareCanonicalContainment,
   compareFileIdentity,
   FileTraversalBudget,
   traverseFileTree,
 } from "../../fs/traversal.js";
-import {
-  ExecutionAbortedError,
-  ExecutionLimitError,
-} from "../../interpreter/errors.js";
 import { getErrorMessage } from "../../interpreter/helpers/errors.js";
 import type {
   ExecResult,
@@ -97,7 +95,8 @@ export const mvCommand: RuntimeCommand = {
     try {
       const stat = await ctx.fs.stat(destPath);
       destIsDir = stat.isDirectory;
-    } catch {
+    } catch (error) {
+      rethrowFatalExecutionError(error);
       // Dest doesn't exist
     }
 
@@ -114,8 +113,9 @@ export const mvCommand: RuntimeCommand = {
       let srcIsDirectory = false; // (1ctx readonly-errors)
       try {
         const srcPath = ctx.fs.resolvePath(ctx.cwd, src);
-        const srcStat = await ctx.fs.stat(srcPath);
-        srcIsDirectory = srcStat.isDirectory; // (1ctx readonly-errors)
+        const srcStat = await ctx.fs.lstat(srcPath);
+        const srcIsDir = srcStat.isDirectory && !srcStat.isSymbolicLink;
+        srcIsDirectory = srcIsDir; // (1ctx readonly-errors)
 
         let targetPath = destPath;
         if (destIsDir) {
@@ -123,7 +123,7 @@ export const mvCommand: RuntimeCommand = {
           targetPath =
             destPath === "/" ? `/${basename}` : `${destPath}/${basename}`;
         }
-        if (srcStat.isDirectory) {
+        if (srcIsDir) {
           const containment = await compareCanonicalContainment(
             ctx.fs,
             srcPath,
@@ -148,23 +148,51 @@ export const mvCommand: RuntimeCommand = {
         // does not require proving the identity of the existing target.
         if (noClobber) {
           try {
-            await ctx.fs.stat(targetPath);
+            await ctx.fs.lstat(targetPath);
             continue;
-          } catch {
+          } catch (error) {
+            rethrowFatalExecutionError(error);
             // Target doesn't exist, proceed with move.
           }
         }
-        const identity = await compareFileIdentity(ctx.fs, srcPath, targetPath);
-        if (identity === "same") {
-          // POSIX rename of a file onto itself succeeds without changing it.
-          continue;
+        if (srcStat.isSymbolicLink) {
+          // Moving a symlink renames the link entry itself without following
+          // its target, so compare link entry paths rather than targets.
+          if (srcPath === targetPath) {
+            continue;
+          }
+          const srcParent = srcPath.slice(0, srcPath.lastIndexOf("/")) || "/";
+          const srcBase = srcPath.slice(srcPath.lastIndexOf("/") + 1);
+          const dstParent =
+            targetPath.slice(0, targetPath.lastIndexOf("/")) || "/";
+          const dstBase = targetPath.slice(targetPath.lastIndexOf("/") + 1);
+          if (srcBase === dstBase) {
+            const sameParent = await compareFileIdentity(
+              ctx.fs,
+              srcParent,
+              dstParent,
+            );
+            if (sameParent === "same") {
+              continue;
+            }
+          }
+        } else {
+          const identity = await compareFileIdentity(
+            ctx.fs,
+            srcPath,
+            targetPath,
+          );
+          if (identity === "same") {
+            // POSIX rename of a file onto itself succeeds without changing it.
+            continue;
+          }
+          if (identity === "unknown") {
+            stderr += `mv: cannot safely determine whether '${src}' and '${targetPath}' are the same file\n`;
+            exitCode = 1;
+            continue;
+          }
         }
-        if (identity === "unknown") {
-          stderr += `mv: cannot safely determine whether '${src}' and '${targetPath}' are the same file\n`;
-          exitCode = 1;
-          continue;
-        }
-        if (srcStat.isDirectory) {
+        if (srcIsDir) {
           await traverseFileTree(
             {
               fs: ctx.fs,
@@ -189,12 +217,7 @@ export const mvCommand: RuntimeCommand = {
           stdout += `renamed '${src}' -> '${targetName}'\n`;
         }
       } catch (error) {
-        if (
-          error instanceof ExecutionLimitError ||
-          error instanceof ExecutionAbortedError
-        ) {
-          throw error;
-        }
+        rethrowFatalExecutionError(error);
         const message = getErrorMessage(error);
         // (1ctx readonly-errors) a mount point is busy, as Linux says
         const busy = fsErrorCode(error) === "EBUSY";
@@ -220,7 +243,7 @@ export const mvCommand: RuntimeCommand = {
                   ? `mv: cannot create directory '${target}': ${words}\n`
                   : `mv: cannot create regular file '${target}': ${words}\n`;
         } else {
-          stderr += `mv: cannot move '${src}': ${message}\n`;
+          stderr += `mv: cannot move '${src}': ${sanitizeErrorMessage(message)}\n`;
         }
         exitCode = 1;
       }

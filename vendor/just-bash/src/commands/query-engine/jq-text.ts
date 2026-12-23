@@ -4,6 +4,8 @@
  * jq-iterate-null)
  */
 
+import { createUserRegex, type UserRegex } from "../../regex/index.js";
+
 /**
  * A value as jq writes it: an infinity as the largest double, where
  * JSON.stringify writes null (1ctx jq-infinity)
@@ -43,9 +45,55 @@ export function sortedKeys(keys: string[]): string[] {
   return keys.sort(compareText);
 }
 
+/**
+ * The value's JSON for an error that cuts it: whole when it is at most
+ * `max` characters, else its start, longer than `max`, so a value whose
+ * parts repeat never expands in full (1ctx jq-iterate-null)
+ */
+export function jsonStart(value: unknown, max: number): string {
+  let out = "";
+  const write = (v: unknown): void => {
+    if (out.length > max) return;
+    if (typeof v === "string") {
+      out += JSON.stringify(v.slice(0, max + 1));
+      return;
+    }
+    if (v === null || typeof v !== "object") {
+      out += JSON.stringify(v) ?? "null";
+      return;
+    }
+    const list = Array.isArray(v);
+    out += list ? "[" : "{";
+    let first = true;
+    for (const key of list ? v.keys() : Object.keys(v)) {
+      if (out.length > max) return;
+      if (!first) out += ",";
+      first = false;
+      if (!list) {
+        write(key);
+        out += ":";
+      }
+      // @banned-pattern-ignore: an own key of the value itself
+      write((v as Record<string | number, unknown>)[key]);
+    }
+    out += list ? "]" : "}";
+  };
+  write(value);
+  return out;
+}
+
 /** A value as jq's errors name it, cut to 30 bytes (1ctx jq-iterate-null) */
 export function iterated(v: unknown): string {
   const kind = v === null ? "null" : Array.isArray(v) ? "array" : typeof v;
-  const text = JSON.stringify(v) ?? "null";
+  const text = jsonStart(v, 29);
   return `${kind} (${text.length > 29 ? `${text.slice(0, 26)}...` : text})`;
+}
+
+/**
+ * A filter's regex. RE2 has no mode for jq's x, n, l and p, which are left
+ * out, and jq takes a modifier twice (1ctx regex-builtins)
+ */
+export function queryRegex(pattern: string, flags: string): UserRegex {
+  const known = [...new Set(flags)].filter((flag) => "dgims".includes(flag));
+  return createUserRegex(pattern, known.join(""));
 }

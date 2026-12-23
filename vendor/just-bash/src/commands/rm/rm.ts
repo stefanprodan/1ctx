@@ -1,10 +1,8 @@
+import { nullPrototype } from "../query-engine/safe-object.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import { dirname } from "../../fs/path-utils.js";
 import { sanitizeErrorMessage } from "../../fs/sanitize-error.js";
 import { FileTraversalBudget, traverseFileTree } from "../../fs/traversal.js";
-import {
-  ExecutionAbortedError,
-  ExecutionLimitError,
-} from "../../interpreter/errors.js";
 import { getErrorMessage } from "../../interpreter/helpers/errors.js";
 import type {
   ExecResult,
@@ -21,7 +19,7 @@ const argDefs = {
 };
 
 // (1ctx rm) GNU's words for the errors a backend names by code
-const GNU_WORDS: Record<string, string> = {
+const GNU_WORDS = nullPrototype<Record<string, string>>({
   ENOENT: "No such file or directory",
   ENOTEMPTY: "Directory not empty",
   ENOTDIR: "Not a directory",
@@ -31,7 +29,7 @@ const GNU_WORDS: Record<string, string> = {
   EPERM: "Operation not permitted",
   EBUSY: "Device or resource busy",
   ELOOP: "Too many levels of symbolic links",
-};
+});
 
 function errorCode(message: string): string | undefined {
   const code = /\b(E[A-Z]+)\b/.exec(message)?.[1];
@@ -47,13 +45,6 @@ function gnuWords(message: string): string {
 }
 
 // (1ctx rm) a limit or a cancel ends the command, whatever -f says
-function isStop(error: unknown): boolean {
-  return (
-    error instanceof ExecutionLimitError ||
-    error instanceof ExecutionAbortedError
-  );
-}
-
 type Options = { force: boolean; verbose: boolean };
 type Report = { stdout: string; stderr: string; failed: boolean };
 
@@ -100,7 +91,7 @@ async function removeTree(
             : `removed '${shown(entry.path)}'\n`;
         }
       } catch (error) {
-        if (isStop(error)) throw error;
+        rethrowFatalExecutionError(error);
         const message = getErrorMessage(error);
         if (options.force && errorCode(message) === "ENOENT") return;
         report.stderr += `rm: cannot remove '${shown(entry.path)}': ${gnuWords(message)}\n`;
@@ -194,7 +185,7 @@ export const rmCommand: RuntimeCommand = {
         );
         if (viaLink && !force) fail(GNU_WORDS.ENOTDIR);
       } catch (error) {
-        if (isStop(error)) throw error;
+        rethrowFatalExecutionError(error);
         const message = getErrorMessage(error);
         // (1ctx rm) -f ignores a missing file only, as GNU's does
         if (force && errorCode(message) === "ENOENT") continue;

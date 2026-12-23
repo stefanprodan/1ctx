@@ -78,6 +78,7 @@ export interface AwkRuntimeContext {
   arrayElementCount: number;
   recordsProcessed: number;
   currentRecursionDepth: number;
+  exprDepth: number;
 
   // Control flow
   exitCode: number;
@@ -103,6 +104,8 @@ export interface AwkRuntimeContext {
   // (1ctx awk) the output's UTF-8 length, kept as it grows so printf never
   // measures the whole output
   outputBytes: number;
+  // Cumulative bytes written through file redirections (> and >>)
+  fileWriteBytes: number;
 
   // Filesystem access for getline < file and print > file
   fs?: AwkFileSystem;
@@ -223,6 +226,7 @@ export function createRuntimeContext(
     arrayElementCount: 0,
     recordsProcessed: 0,
     currentRecursionDepth: 0,
+    exprDepth: 0,
 
     exitCode: 0,
     shouldExit: false,
@@ -239,6 +243,7 @@ export function createRuntimeContext(
     pipeBytes: 0,
     flushedAt: 0,
     outputBytes: 0,
+    fileWriteBytes: 0,
     openedFiles: new Map(),
     heldFiles: new Set(),
 

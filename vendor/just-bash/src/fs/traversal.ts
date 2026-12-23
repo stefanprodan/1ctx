@@ -1,4 +1,5 @@
 import type { CommandExecutionBudget } from "../execution-scope.js";
+import { rethrowFatalExecutionError } from "../fatal-execution-error.js";
 import {
   ExecutionAbortedError,
   ExecutionLimitError,
@@ -94,7 +95,8 @@ export async function directoryKey(
 ): Promise<string | undefined> {
   try {
     return normalizePath(await fs.realpath(path));
-  } catch {
+  } catch (error) {
+    rethrowFatalExecutionError(error);
     return undefined;
   }
 }
@@ -116,6 +118,7 @@ export async function resolveFileIdentity(
   try {
     stat = await fs.stat(normalized);
   } catch (error) {
+    rethrowFatalExecutionError(error);
     if (!isMissingPathError(error)) return { existence: "unknown" };
   }
   if (stat !== undefined) {
@@ -126,7 +129,8 @@ export async function resolveFileIdentity(
         canonicalPath: normalizePath(await fs.realpath(normalized)),
         stableIdentity,
       };
-    } catch {
+    } catch (error) {
+      rethrowFatalExecutionError(error);
       return stableIdentity === undefined
         ? { existence: "unknown" }
         : { existence: "existing", stableIdentity };
@@ -153,6 +157,7 @@ export async function resolveFileIdentity(
         ),
       };
     } catch (error) {
+      rethrowFatalExecutionError(error);
       if (!isMissingPathError(error)) return { existence: "missing" };
     }
   }
@@ -409,7 +414,10 @@ export async function traverseFileTree(
       (await options.fs
         .realpath(item.path)
         .then(normalizePath)
-        .catch(() => undefined));
+        .catch((error: unknown) => {
+          rethrowFatalExecutionError(error);
+          return undefined;
+        }));
     if (identity !== undefined) {
       if (activeDirectories.has(identity)) {
         throw new FileSystemPolicyError(

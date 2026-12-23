@@ -4,6 +4,7 @@
  * Handles first, last, nth, range, limit, isempty, isvalid, skip, until, while, repeat.
  */
 
+import { rethrowFatalExecutionError } from "../../../fatal-execution-error.js";
 import type { EvalContext } from "../evaluator.js";
 import type { AstNode } from "../parser.js";
 import type { QueryValue } from "../value-operations.js";
@@ -96,8 +97,10 @@ export function evalControlBuiltin(
       if (args.length > 1) {
         // Check for negative indices first
         for (const nv of ns) {
-          const n = nv as number;
-          if (n < 0) {
+          if (typeof nv !== "number" || Number.isNaN(nv)) {
+            throw new Error("nth index must be a number");
+          }
+          if (nv < 0) {
             throw new Error("nth doesn't support negative indices");
           }
         }
@@ -106,8 +109,7 @@ export function evalControlBuiltin(
         try {
           results = evaluateWithPartialResults(value, args[1], ctx);
         } catch (e) {
-          // Always re-throw execution limit errors
-          if (e instanceof ExecutionLimitError) throw e;
+          rethrowFatalExecutionError(e);
           results = [];
         }
         return ns.flatMap((nv) => {
@@ -117,7 +119,10 @@ export function evalControlBuiltin(
       }
       if (Array.isArray(value)) {
         return ns.flatMap((nv) => {
-          const n = nv as number;
+          if (typeof nv !== "number" || Number.isNaN(nv)) {
+            throw new Error("nth index must be a number");
+          }
+          const n = nv;
           if (n < 0) {
             throw new Error("nth doesn't support negative indices");
           }
@@ -143,13 +148,19 @@ export function evalControlBuiltin(
         }
         result.push(item);
       };
+      const assertRangeNumber = (v: QueryValue): number => {
+        if (typeof v !== "number") {
+          throw new Error("Range bounds must be numeric");
+        }
+        return v;
+      };
       const startsVals = evaluate(value, args[0], ctx);
       if (args.length === 1) {
         // range(n) - single arg, range from 0 to n
         // Handle generator args - each value produces its own range
         const result: number[] = [];
         for (const n of startsVals) {
-          const num = n as number;
+          const num = assertRangeNumber(n);
           for (let i = 0; i < num; i++) {
             appendRangeValue(result, i);
           }
@@ -162,9 +173,9 @@ export function evalControlBuiltin(
         // But jq allows generators, so we need to handle multiple values
         const result: number[] = [];
         for (const s of startsVals) {
+          const start = assertRangeNumber(s);
           for (const e of endsVals) {
-            const start = s as number;
-            const end = e as number;
+            const end = assertRangeNumber(e);
             for (let i = start; i < end; i++) {
               appendRangeValue(result, i);
             }
@@ -176,11 +187,11 @@ export function evalControlBuiltin(
       const stepsVals = evaluate(value, args[2], ctx);
       const result: number[] = [];
       for (const s of startsVals) {
+        const start = assertRangeNumber(s);
         for (const e of endsVals) {
+          const end = assertRangeNumber(e);
           for (const st of stepsVals) {
-            const start = s as number;
-            const end = e as number;
-            const step = st as number;
+            const step = assertRangeNumber(st);
             if (step === 0) continue; // Avoid infinite loop
             if (step > 0) {
               for (let i = start; i < end; i += step) {
@@ -202,7 +213,10 @@ export function evalControlBuiltin(
       const ns = evaluate(value, args[0], ctx);
       // Handle generator args - each n produces its own limited output
       return ns.flatMap((nv) => {
-        const n = nv as number;
+        if (typeof nv !== "number" || Number.isNaN(nv)) {
+          throw new Error("limit count must be a number");
+        }
+        const n = nv;
         // jq: negative limit throws error
         if (n < 0) {
           throw new Error("limit doesn't support negative count");
@@ -229,8 +243,7 @@ export function evalControlBuiltin(
         const results = evaluate(value, args[0], ctx);
         return [results.length > 0];
       } catch (e) {
-        // Always re-throw execution limit errors
-        if (e instanceof ExecutionLimitError) throw e;
+        rethrowFatalExecutionError(e);
         // Any other error means invalid
         return [false];
       }
@@ -241,7 +254,10 @@ export function evalControlBuiltin(
       const ns = evaluate(value, args[0], ctx);
       // Handle generator args - each n produces its own skip result
       return ns.flatMap((nv) => {
-        const n = nv as number;
+        if (typeof nv !== "number" || Number.isNaN(nv)) {
+          throw new Error("skip count must be a number");
+        }
+        const n = nv;
         if (n < 0) {
           throw new Error("skip doesn't support negative count");
         }

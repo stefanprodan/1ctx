@@ -92,6 +92,7 @@ export async function flushFiles(ctx: AwkRuntimeContext): Promise<void> {
       ) {
         throw error;
       }
+      // leaf-catch: thrown once the other files are written
       failure ??= { error };
     }
   }

@@ -1,8 +1,5 @@
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import { FileTraversalBudget } from "../../fs/traversal.js";
-import {
-  ExecutionAbortedError,
-  ExecutionLimitError,
-} from "../../interpreter/errors.js";
 import type {
   ExecResult,
   RuntimeCommand,
@@ -79,12 +76,7 @@ export const readlinkCommand: RuntimeCommand = {
           stdout += `${target}\n`;
         }
       } catch (error) {
-        if (
-          error instanceof ExecutionLimitError ||
-          error instanceof ExecutionAbortedError
-        ) {
-          throw error;
-        }
+        rethrowFatalExecutionError(error);
         // (1ctx fs-links) a name that cannot be read or resolved fails
         // quietly, as GNU's without -v
         anyError = true;
@@ -124,7 +116,8 @@ async function canonicalPath(
     let info: Awaited<ReturnType<typeof ctx.fs.lstat>>;
     try {
       info = await ctx.fs.lstat(candidate);
-    } catch {
+    } catch (error) {
+      rethrowFatalExecutionError(error);
       if (!last) return null;
       resolved = candidate;
       continue;

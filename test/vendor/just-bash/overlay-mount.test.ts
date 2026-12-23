@@ -66,17 +66,22 @@ afterAll(async () => {
   await rm(base, { recursive: true, force: true });
 });
 
-// a command that tries what the box blocks, and says what it got
+// what the last probe got: a caught violation still fails the whole script,
+// so its output never says
+let probed = "";
+
+// a command that tries what the box blocks
 const probe = defineCommand(
   "probe",
   async () => {
     try {
       new Function("return 1");
-      return { stdout: "unblocked\n", stderr: "", exitCode: 0 };
+      probed = "unblocked";
     } catch (error) {
       const type = (error as { violation?: { type?: string } }).violation?.type;
-      return { stdout: `${type ?? "error"}\n`, stderr: "", exitCode: 0 };
+      probed = type ?? "error";
     }
+    return { stdout: "", stderr: "", exitCode: 0 };
   },
   { trusted: false },
 );
@@ -367,9 +372,10 @@ describe("a read-only repository mount", () => {
         "cat /repos/r/README.md >/tmp/x && find /repos/r/src >/tmp/y && probe",
       ),
     ).toMatchObject({
-      stdout: "function_constructor\n",
-      stderr: "",
-      exitCode: 0,
+      stdout: "",
+      stderr: expect.stringContaining("security violation"),
+      exitCode: 1,
     });
+    expect(probed).toBe("function_constructor");
   });
 });

@@ -13,7 +13,12 @@ import {
 import { getFileSystemIdentity, isFileSystemIdentity } from "../fs/identity.js";
 // (1ctx readonly-errors)
 import { fsErrorCode, isReadOnlyError } from "../fs/error-words.js";
-import { sanitizeErrorMessage } from "../fs/sanitize-error.js";
+import { wrapAtomicSymlinkReplaceWriter } from "../fs/safe-write.js";
+import {
+  getHostRoots,
+  sanitizeErrorMessage,
+  sanitizeLeakedHostDetails,
+} from "../fs/sanitize-error.js";
 import { awaitWithDefenseContext } from "../security/defense-context.js";
 import {
   DefenseInDepthBox,
@@ -306,9 +311,12 @@ function createRevocableCommandContext(
     writable: true,
   });
 
+  const wrappedFs = wrapCapability(context.fs);
+  wrapAtomicSymlinkReplaceWriter(context.fs, wrappedFs, wrapFunction);
+
   const descriptors = Object.getOwnPropertyDescriptors(context);
   Object.assign(descriptors, {
-    fs: dataDescriptor(wrapCapability(context.fs)),
+    fs: dataDescriptor(wrappedFs),
     env: dataDescriptor(wrapCapability(context.env)),
     limits: dataDescriptor(Object.freeze({ ...context.limits })),
     exportedEnv: dataDescriptor(
@@ -1047,8 +1055,26 @@ export async function executeExternalCommand(
       ? // Trusted host-extension commands may opt in to unrestricted globals.
         await DefenseInDepthBox.runTrustedAsync(runBoundedCommand)
       : await runBoundedCommand();
+    if (!cmd.trusted) {
+      // Fail-closed security violation latch: ensure swallowed strict-mode
+      // SecurityViolationErrors still abort the command.
+      DefenseInDepthBox.throwIfStrictViolation();
+      // Enforce post-command abort and stderr host-leak scrubbing across both
+      // built-in commands and untrusted customCommands.
+      ctx.executionScope?.throwIfAborted(commandName);
+      if (ctx.state.signal?.aborted) {
+        throw new ExecutionAbortedError(
+          `bash: ${commandName}: execution aborted\n`,
+        );
+      }
+    }
+    const finalStderr =
+      !cmd.trusted && commandResult.stderr
+        ? sanitizeLeakedHostDetails(commandResult.stderr, getHostRoots(ctx.fs))
+        : commandResult.stderr;
     return {
       ...commandResult,
+      stderr: finalStderr,
       internalStdinConsumed:
         commandResult.internalStdinConsumed ??
         (stdinAccessed ? stdin.length : 0),

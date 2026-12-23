@@ -433,6 +433,13 @@ export const xargsCommand: RuntimeCommand = {
     };
     const slot = async (id: number) => {
       while (!stopping && failure === undefined && next < commands.length) {
+        try {
+          ctx.executionScope?.throwIfAborted("xargs");
+        } catch (error) {
+          failure ??= error;
+          break;
+        }
+        if (ctx.signal?.aborted) break;
         const index = next++;
         try {
           const result = await executeCommand(commands[index], id);
@@ -442,6 +449,7 @@ export const xargsCommand: RuntimeCommand = {
           if (outcome.kind === "stop") stopping = true;
           emitReady();
         } catch (error) {
+          // leaf-catch: thrown once the running commands have settled
           failure ??= error;
         }
       }

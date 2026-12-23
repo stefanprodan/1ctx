@@ -174,9 +174,7 @@ export const awkCommand2: RuntimeCommand = {
             ctx.fs.writeFile(path, existing + content),
           );
         } catch (e) {
-          if (e instanceof SecurityViolationError) {
-            throw e;
-          }
+          rethrowFatalExecutionError(e);
           // File doesn't exist, just write
           await withDefenseContext("appendFile create", () =>
             ctx.fs.writeFile(path, content),
@@ -358,7 +356,9 @@ export const awkCommand2: RuntimeCommand = {
           await withDefenseContext("output flush", () =>
             flushFiles(runtimeCtx),
           );
-        } catch {}
+        } catch {
+          // leaf-catch: the first error is thrown next
+        }
         throw e;
       }
       // Handle errors during execution

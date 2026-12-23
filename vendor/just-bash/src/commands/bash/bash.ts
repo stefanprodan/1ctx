@@ -1,6 +1,7 @@
 // (1ctx readonly-errors)
 import { readErrorWords } from "../../fs/error-words.js";
 import { decodeBytesToUtf8, latin1FromBytes } from "../../encoding.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import { mergeToNullPrototype } from "../../helpers/env.js";
 import type { ShellOptions } from "../../interpreter/types.js"; // (1ctx shell-options)
 import type {
@@ -131,7 +132,7 @@ function parseInvocation(name: string, args: string[]): Invocation {
     kind: "error",
     result: { stdout: "", stderr: `${name}: ${message}\n`, exitCode: 2 },
   });
-  const options: Partial<ShellOptions> = {};
+  const options: Partial<ShellOptions> = Object.create(null);
   const set = (key: keyof ShellOptions | null, on: boolean) => {
     if (key === null) return;
     options[key] = on;
@@ -217,11 +218,12 @@ async function runShell(
   const scriptPath = operands[0];
   const scriptArgs = operands.slice(1);
 
+  let scriptContent: string;
   try {
     const fullPath = ctx.fs.resolvePath(ctx.cwd, scriptPath);
-    const scriptContent = await ctx.fs.readFile(fullPath);
-    return executeScript(scriptContent, scriptPath, scriptArgs, options, ctx);
-  } catch (error) { // (1ctx readonly-errors)
+    scriptContent = await ctx.fs.readFile(fullPath);
+  } catch (error) {
+    rethrowFatalExecutionError(error);
     return {
       stdout: "",
       // (1ctx readonly-errors) a file over the read limit says so
@@ -229,6 +231,7 @@ async function runShell(
       exitCode: 127,
     };
   }
+  return executeScript(scriptContent, scriptPath, scriptArgs, options, ctx);
 }
 
 async function executeScript(
