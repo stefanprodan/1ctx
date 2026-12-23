@@ -9,6 +9,7 @@
  * - Double-star patterns (for matching across directories)
  */
 
+import { nullPrototype } from "../query-engine/safe-object.js";
 import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import type { IFileSystem } from "../../fs/interface.js";
 import {
@@ -21,12 +22,12 @@ import {
 /** (1ctx rg) Which ignore file a parser read: its rank, highest first. */
 export type IgnoreKind = "rgignore" | "ignore" | "gitignore" | "explicit";
 
-const RANK: Record<IgnoreKind, number> = {
+const RANK = nullPrototype<Record<IgnoreKind, number>>({
   rgignore: 0,
   ignore: 1,
   gitignore: 2,
   explicit: 3,
-};
+});
 
 export class GitignoreParser {
   private patterns: IgnoreGlob[] = [];
@@ -322,7 +323,8 @@ export async function loadGitignores(
       const content = await fs.readFile(absolutePath);
       // Add patterns from custom ignore file at the root level
       manager.addPatternsFromContent(content, startPath);
-    } catch {
+    } catch (error) {
+      rethrowFatalExecutionError(error);
       // Ignore missing files
     }
   }

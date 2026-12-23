@@ -18,6 +18,7 @@ const WORDS: Record<string, string> = Object.assign(Object.create(null), {
   EFBIG: "File too large",
   EBUSY: "Device or resource busy",
   ELOOP: "Too many levels of symbolic links",
+  ENAMETOOLONG: "File name too long",
 });
 
 /** The errno an error carries, from its code or its message's lead. */

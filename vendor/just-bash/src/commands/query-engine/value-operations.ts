@@ -18,6 +18,116 @@ export { compareText, jqJson, sortedKeys } from "./jq-text.js";
 
 export type QueryValue = unknown;
 
+const logicalSizeCache = new WeakMap<object, number>();
+
+/**
+ * Register a newly constructed array/object's logical tree size (walking any
+ * uncached intermediate containers iteratively in post-order) and reject
+ * exponential shared-reference DAG amplification at construction time.
+ */
+export function registerCompoundValue<T>(value: T, maxLogicalNodes: number): T {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (!Number.isFinite(maxLogicalNodes)) {
+    return value;
+  }
+  const existing = logicalSizeCache.get(value as object);
+  if (existing !== undefined) {
+    if (existing > maxLogicalNodes) {
+      throw new ExecutionLimitError(
+        `query logical value size limit exceeded (${maxLogicalNodes})`,
+        "array_elements",
+      );
+    }
+    return value;
+  }
+
+  interface SizeFrame {
+    node: object;
+    children: QueryValue[];
+    index: number;
+    size: number;
+  }
+
+  const getChildren = (node: object): QueryValue[] => {
+    if (Array.isArray(node)) return node;
+    const record = asQueryRecord(node);
+    if (!record) return [];
+    const keys = Object.keys(record);
+    const out: QueryValue[] = [];
+    for (let i = 0; i < keys.length; i++) {
+      out.push(record[keys[i]]);
+    }
+    return out;
+  };
+
+  const active = new WeakSet<object>();
+  const stack: SizeFrame[] = [
+    {
+      node: value as object,
+      children: getChildren(value as object),
+      index: 0,
+      size: 1,
+    },
+  ];
+  active.add(value as object);
+
+  while (stack.length > 0) {
+    const top = stack[stack.length - 1];
+    if (top.index < top.children.length) {
+      const child = top.children[top.index++];
+      if (child === null || typeof child !== "object") {
+        top.size += 1;
+      } else {
+        const cached = logicalSizeCache.get(child);
+        if (cached !== undefined) {
+          top.size += cached;
+        } else if (active.has(child)) {
+          top.size += 1;
+        } else {
+          active.add(child);
+          stack.push({
+            node: child,
+            children: getChildren(child),
+            index: 0,
+            size: 1,
+          });
+          continue;
+        }
+      }
+      if (top.size > maxLogicalNodes) {
+        throw new ExecutionLimitError(
+          `query logical value size limit exceeded (${maxLogicalNodes})`,
+          "array_elements",
+        );
+      }
+    } else {
+      active.delete(top.node);
+      if (top.size > maxLogicalNodes) {
+        throw new ExecutionLimitError(
+          `query logical value size limit exceeded (${maxLogicalNodes})`,
+          "array_elements",
+        );
+      }
+      logicalSizeCache.set(top.node, top.size);
+      stack.pop();
+      if (stack.length > 0) {
+        const parent = stack[stack.length - 1];
+        parent.size += top.size;
+        if (parent.size > maxLogicalNodes) {
+          throw new ExecutionLimitError(
+            `query logical value size limit exceeded (${maxLogicalNodes})`,
+            "array_elements",
+          );
+        }
+      }
+    }
+  }
+
+  return value;
+}
+
 /**
  * Check if a value is truthy in jq semantics.
  * In jq: false and null are falsy, everything else is truthy.
@@ -26,25 +136,87 @@ export function isTruthy(v: QueryValue): boolean {
   return v !== false && v !== null;
 }
 
-/**
- * Deep equality check for query values.
- */
-export function deepEqual(a: QueryValue, b: QueryValue): boolean {
-  return canonical(a) === canonical(b);
+export interface ValueTraversalOptions {
+  maxDepth?: number;
+  visit?: () => void;
+}
+
+/** A TOML date has no keys to compare: its text stands for it (1ctx query-dates) */
+function comparable(value: unknown): unknown {
+  return value instanceof Date ? value.toJSON() : value;
 }
 
 /**
- * One text per value, the same for two maps that differ only in key
- * order, as jq compares them. (1ctx query-dialect)
+ * Deep equality check for query values.
+ * Iterative and bounded by optional depth and work callbacks to avoid V8 stack
+ * overflow or exponential DAG serialization via JSON.stringify.
  */
-export function canonical(value: QueryValue): string {
-  return JSON.stringify(value, (_key, v) => {
-    const map = asQueryRecord(v);
-    if (!map || Array.isArray(v)) return v;
-    const sorted: Record<string, unknown> = Object.create(null);
-    for (const k of Object.keys(map).sort()) sorted[k] = map[k];
-    return sorted;
-  }) ?? "null";
+export function deepEqual(
+  a: QueryValue,
+  b: QueryValue,
+  options: ValueTraversalOptions = {},
+): boolean {
+  a = comparable(a) as QueryValue; // (1ctx query-dates)
+  b = comparable(b) as QueryValue;
+  if (a === b) return true;
+  if (
+    a === null ||
+    b === null ||
+    typeof a !== "object" ||
+    typeof b !== "object"
+  ) {
+    return false;
+  }
+  const maxDepth = options.maxDepth ?? 2000;
+  const stack: Array<{ left: unknown; right: unknown; depth: number }> = [
+    { left: a, right: b, depth: 0 },
+  ];
+
+  while (stack.length > 0) {
+    const frame = stack.pop();
+    if (!frame) break;
+    options.visit?.();
+    const { depth } = frame;
+    const left = comparable(frame.left); // (1ctx query-dates)
+    const right = comparable(frame.right);
+    if (left === right) continue;
+    if (
+      left === null ||
+      right === null ||
+      typeof left !== "object" ||
+      typeof right !== "object"
+    ) {
+      return false;
+    }
+    if (depth >= maxDepth) {
+      throw new ExecutionLimitError(
+        `query depth limit exceeded (${maxDepth})`,
+        "recursion",
+      );
+    }
+    const leftIsArray = Array.isArray(left);
+    const rightIsArray = Array.isArray(right);
+    if (leftIsArray !== rightIsArray) return false;
+    if (leftIsArray && rightIsArray) {
+      if (left.length !== right.length) return false;
+      for (let i = left.length - 1; i >= 0; i--) {
+        stack.push({ left: left[i], right: right[i], depth: depth + 1 });
+      }
+      continue;
+    }
+    const leftRec = asQueryRecord(left);
+    const rightRec = asQueryRecord(right);
+    if (!leftRec || !rightRec) return false;
+    const leftKeys = Object.keys(leftRec);
+    const rightKeys = Object.keys(rightRec);
+    if (leftKeys.length !== rightKeys.length) return false;
+    for (let i = leftKeys.length - 1; i >= 0; i--) {
+      const k = leftKeys[i];
+      if (!safeHasOwn(rightRec, k)) return false;
+      stack.push({ left: leftRec[k], right: rightRec[k], depth: depth + 1 });
+    }
+  }
+  return true;
 }
 
 /**
@@ -200,7 +372,21 @@ export function getValueDepth(value: QueryValue, maxCheck = 3000): number {
  * jq sorts by type first (null < bool < number < string < array < object),
  * then by value within type.
  */
-export function compareJq(a: QueryValue, b: QueryValue): number {
+export function compareJq(
+  a: QueryValue,
+  b: QueryValue,
+  options: ValueTraversalOptions = {},
+  depth = 0,
+): number {
+  options.visit?.();
+  if (a === b) return 0;
+  const maxDepth = options.maxDepth ?? 2000;
+  if (depth > maxDepth) {
+    throw new ExecutionLimitError(
+      `query depth limit exceeded (${maxDepth})`,
+      "recursion",
+    );
+  }
   const typeOrder = (v: QueryValue): number => {
     if (v === null) return 0;
     if (typeof v === "boolean") return 1;
@@ -222,7 +408,7 @@ export function compareJq(a: QueryValue, b: QueryValue): number {
     return (a ? 1 : 0) - (b ? 1 : 0);
   if (Array.isArray(a) && Array.isArray(b)) {
     for (let i = 0; i < Math.min(a.length, b.length); i++) {
-      const cmp = compareJq(a[i], b[i]);
+      const cmp = compareJq(a[i], b[i], options, depth + 1);
       if (cmp !== 0) return cmp;
     }
     return a.length - b.length;
@@ -241,7 +427,7 @@ export function compareJq(a: QueryValue, b: QueryValue): number {
     if (aKeys.length !== bKeys.length) return aKeys.length - bKeys.length;
     // Then compare values for each key
     for (const key of aKeys) {
-      const cmp = compareJq(aObj[key], bObj[key]);
+      const cmp = compareJq(aObj[key], bObj[key], options, depth + 1);
       if (cmp !== 0) return cmp;
     }
   }
@@ -252,20 +438,38 @@ export function compareJq(a: QueryValue, b: QueryValue): number {
 /**
  * Check if value a contains value b using jq's containment semantics.
  */
-export function containsDeep(a: QueryValue, b: QueryValue): boolean {
-  if (deepEqual(a, b)) return true;
+export function containsDeep(
+  a: QueryValue,
+  b: QueryValue,
+  options: ValueTraversalOptions = {},
+  depth = 0,
+): boolean {
+  options.visit?.();
+  if (a === b) return true;
+  const maxDepth = options.maxDepth ?? 2000;
+  if (depth > maxDepth) {
+    throw new ExecutionLimitError(
+      `query depth limit exceeded (${maxDepth})`,
+      "recursion",
+    );
+  }
+  if (deepEqual(a, b, options)) return true;
   // jq: string contains substring check
   if (typeof a === "string" && typeof b === "string") {
     return a.includes(b);
   }
   if (Array.isArray(a) && Array.isArray(b)) {
-    return b.every((bItem) => a.some((aItem) => containsDeep(aItem, bItem)));
+    return b.every((bItem) =>
+      a.some((aItem) => containsDeep(aItem, bItem, options, depth + 1)),
+    );
   }
   const aObj = asQueryRecord(a);
   const bObj = asQueryRecord(b);
   if (aObj && bObj) {
     return Object.keys(bObj).every(
-      (k) => safeHasOwn(aObj, k) && containsDeep(aObj[k], bObj[k]),
+      (k) =>
+        safeHasOwn(aObj, k) &&
+        containsDeep(aObj[k], bObj[k], options, depth + 1),
     );
   }
   return false;

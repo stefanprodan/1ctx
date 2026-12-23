@@ -1,3 +1,4 @@
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 // (1ctx readonly-errors)
 import { isReadOnlyError } from "../../fs/error-words.js";
 import { FileTraversalBudget } from "../../fs/traversal.js";
@@ -186,6 +187,7 @@ async function removeSingleDir(
 
     return { stdout, stderr: "", exitCode: 0 };
   } catch (error) {
+    rethrowFatalExecutionError(error);
     // (1ctx readonly-errors) the words, never the backend's own path
     const message = isReadOnlyError(error)
       ? "Read-only file system"

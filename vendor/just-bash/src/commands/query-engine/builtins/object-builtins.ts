@@ -5,19 +5,20 @@
  */
 
 import { utf8ByteLength } from "../../../encoding.js";
+import { rethrowFatalExecutionError } from "../../../fatal-execution-error.js";
 import { ExecutionLimitError } from "../../../interpreter/errors.js";
-import type { EvalContext } from "../evaluator.js";
-import type { AstNode } from "../parser.js";
+import { safeJsonParse } from "../../../utils/json.js";
 import {
-  asQueryRecord,
-  isSafeKey,
-  safeSet,
-  sanitizeParsedData,
-} from "../safe-object.js";
-// (1ctx jq-compare jq-infinity)
+  assertQueryResultCapacity,
+  chargeQueryScan, // (1ctx query-scans)
+  type EvalContext,
+} from "../evaluator.js";
+import { formatJsonValue, formatValueForError } from "../json-output.js";
+import type { AstNode } from "../parser.js";
+import { asQueryRecord, isSafeKey, safeSet } from "../safe-object.js";
+// (1ctx jq-compare)
 import {
   getValueDepth,
-  jqJson,
   type QueryValue,
   sortedKeys,
 } from "../value-operations.js";
@@ -124,10 +125,7 @@ export function evalObjectBuiltin(
       // jq: throws error for non-strings with type info
       const typeName =
         value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
-      const valueStr =
-        typeName === "array" || typeName === "object"
-          ? JSON.stringify(value)
-          : String(value);
+      const valueStr = formatValueForError(value);
       throw new Error(
         `${typeName} (${valueStr}) only strings have UTF-8 byte length`,
       );
@@ -238,21 +236,57 @@ export function evalObjectBuiltin(
           ? evaluate(value, args[0], ctx)
           : [Number.POSITIVE_INFINITY];
       // Handle generator args - each depth produces its own output
+      const maxTraversalDepth = ctx.limits.maxDepth ?? DEFAULT_MAX_JQ_DEPTH;
       return depths.map((d) => {
         const depth = d as number;
-        if (depth < 0) {
+        if (typeof depth !== "number" || Number.isNaN(depth) || depth < 0) {
           throw new Error("flatten depth must not be negative");
         }
-        return value.flat(depth);
+        const result: QueryValue[] = [];
+        const stack: Array<{
+          arr: QueryValue[];
+          index: number;
+          level: number;
+        }> = [{ arr: value, index: 0, level: 0 }];
+        while (stack.length > 0) {
+          const top = stack[stack.length - 1];
+          if (top.index >= top.arr.length) {
+            stack.pop();
+            continue;
+          }
+          const item = top.arr[top.index++];
+          chargeQueryScan(ctx);
+          if (Array.isArray(item) && top.level < depth) {
+            const nextLevel = top.level + 1;
+            if (nextLevel > maxTraversalDepth) {
+              throw new ExecutionLimitError(
+                `query depth limit exceeded (${maxTraversalDepth})`,
+                "recursion",
+              );
+            }
+            stack.push({ arr: item, index: 0, level: nextLevel });
+          } else {
+            assertQueryResultCapacity(ctx, result.length);
+            result.push(item);
+          }
+        }
+        return result;
       });
     }
 
     case "unique":
       if (Array.isArray(value)) {
+        const maxBytes = Math.min(
+          ctx.limits.maxStringLength,
+          ctx.limits.maxOutputSize,
+        );
         const seen = new Set<string>();
         const result: QueryValue[] = [];
         for (const item of value) {
-          const key = JSON.stringify(item);
+          const key = formatJsonValue(item, maxBytes, {
+            compact: true,
+            limitKind: "string_length",
+          });
           if (!seen.has(key)) {
             seen.add(key);
             result.push(item);
@@ -264,13 +298,21 @@ export function evalObjectBuiltin(
 
     case "tojson":
     case "tojsonstream": {
-      // Check depth to avoid V8 stack overflow during JSON.stringify
+      // Check depth and bound serialization to prevent stack overflow and DAG bombs
       const maxDepth = ctx.limits.maxDepth ?? DEFAULT_MAX_JQ_DEPTH;
       if (getValueDepth(value, maxDepth + 1) > maxDepth) {
         return [null];
       }
-      // (1ctx jq-infinity)
-      return [jqJson(value)];
+      const maxBytes = Math.min(
+        ctx.limits.maxStringLength,
+        ctx.limits.maxOutputSize,
+      );
+      return [
+        formatJsonValue(value, maxBytes, {
+          compact: true,
+          limitKind: "string_length",
+        }),
+      ];
     }
 
     case "fromjson": {
@@ -288,23 +330,32 @@ export function evalObjectBuiltin(
         }
         try {
           return [
-            sanitizeParsedData(JSON.parse(value), {
+            safeJsonParse(value, {
               maxDepth: ctx.limits.maxDepth,
               maxElements: ctx.limits.maxArrayElements,
             }),
           ];
         } catch (error) {
-          if (error instanceof ExecutionLimitError) throw error;
+          rethrowFatalExecutionError(error);
           throw new Error(`Invalid JSON: ${value}`);
         }
       }
       return [value];
     }
 
-    case "tostring":
+    case "tostring": {
       if (typeof value === "string") return [value];
-      // (1ctx jq-infinity)
-      return [jqJson(value)];
+      const maxBytes = Math.min(
+        ctx.limits.maxStringLength,
+        ctx.limits.maxOutputSize,
+      );
+      return [
+        formatJsonValue(value, maxBytes, {
+          compact: true,
+          limitKind: "string_length",
+        }),
+      ];
+    }
 
     case "tonumber":
       if (typeof value === "number") return [value];
@@ -326,7 +377,7 @@ export function evalObjectBuiltin(
         const n = value.trim() === "" ? Number.NaN : Number(value);
         if (Number.isNaN(n)) {
           throw new Error(
-            `${JSON.stringify(value)} cannot be parsed as a number`,
+            `${formatValueForError(value)} cannot be parsed as a number`,
           );
         }
         return [n];
@@ -340,15 +391,12 @@ export function evalObjectBuiltin(
         if (value === "true") return [true];
         if (value === "false") return [false];
         throw new Error(
-          `string (${JSON.stringify(value)}) cannot be parsed as a boolean`,
+          `string (${formatValueForError(value)}) cannot be parsed as a boolean`,
         );
       }
       const typeName =
         value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
-      const valueStr =
-        typeName === "array" || typeName === "object"
-          ? JSON.stringify(value)
-          : String(value);
+      const valueStr = formatValueForError(value);
       throw new Error(
         `${typeName} (${valueStr}) cannot be parsed as a boolean`,
       );
@@ -542,14 +590,20 @@ export function evalObjectBuiltin(
               const strKey = String(key);
               // Defense against prototype pollution: skip dangerous keys
               if (!isSafeKey(strKey)) continue;
-              if (obj[strKey] === null || obj[strKey] === undefined) {
+              if (
+                !Object.hasOwn(obj, strKey) ||
+                obj[strKey] === null ||
+                obj[strKey] === undefined
+              ) {
                 safeSet(
                   obj,
                   strKey,
                   typeof nextKey === "number" ? [] : Object.create(null),
                 );
               }
-              current = obj[strKey] as QueryValue;
+              current = Object.hasOwn(obj, strKey)
+                ? (obj[strKey] as QueryValue)
+                : null;
             }
           }
         }

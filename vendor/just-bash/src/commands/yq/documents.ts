@@ -16,6 +16,7 @@
  * answers for the whole filter; only the tags are added.
  */
 
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import { ExecutionLimitError } from "../../interpreter/errors.js";
 import {
   assertQueryResultCapacity,
@@ -581,7 +582,11 @@ function pathsOf(
     );
     if (paths.length !== count) return undefined;
     return paths.map((p) => pathUnder(base, p as (string | number)[]));
-  } catch {
+  } catch (error) {
+    // the paths have a budget of their own: past it they are only unknown
+    if (!(error instanceof ExecutionLimitError)) {
+      rethrowFatalExecutionError(error);
+    }
     return undefined;
   }
 }

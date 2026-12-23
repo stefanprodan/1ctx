@@ -53,7 +53,7 @@ Every compiled regex except a fixed-string list is capped at 16 KiB;
 fixed-string lists assembled by grep and rg get 256 KiB. The GNU tools,
 ripgrep and bash have no such cap. Past either cap, the execution limit
 ends the whole script with exit 126 in grep, rg (an ignore-file line
-included), `[[ =~ ]]`, `expr` and `find -regex`; sed, awk and jq fail
+included, itself refused past 32 KiB), `[[ =~ ]]`, `expr` and `find -regex`; sed, awk and jq fail
 the command alone. The script-ending exit 126 also discards its writes
 to `/knowledge` and `/tmp`, as `docs/bash.md`, "The writable trees,"
 specifies.
@@ -122,7 +122,12 @@ from jq 1.8.2 for the dialect rules. Where they part:
 - Numbers are JavaScript's: integers past 2^53 lose precision, and a
   literal is not kept as written (`1.0`, `1E+3` and `100000000000000000001`
   print as `1`, `1000` and `100000000000000000000`); `-0` prints as `0`;
-  `[nan] == [nan]` is true; `infinite % 3` is 0 where jq gives 1.
+  `infinite % 3` is 0 where jq gives 1.
+- A value holds at most 4,000,000 parts, each repeat of a shared one
+  counted; `+`, `add` and `[...]` past it exit 126.
+- A filter nests at most 400 deep, and each term of an operator chain is
+  a level: `.id == 1 or .id == 2 or ...` past about 400 terms exits
+  126. Write `IN(...)` or `--argjson` with a list.
 - A `break` in the right side of an assignment outputs nothing, where jq
   outputs the results before it.
 - `strflocaltime`'s `%Z` is Intl's name for the zone, so outside the
@@ -154,12 +159,18 @@ tests with Bun's own mocks. Where the command parts from curl:
 - `-v` writes its trace to stdout, not stderr, and still echoes the
   body there with `-o` or `-O`. A `-D -` header block precedes that
   output; `-w` follows it once.
-- Cross-origin redirects strip caller-supplied `Authorization` and
-  `Cookie`, curl's default without `--location-trusted`, which we do
-  not support. Other caller headers remain. Managed credentials are
-  separate: every hop is signed only under its chosen prefix.
-- Once stripped, caller Authorization and Cookie stay stripped for the
-  rest of the chain; curl 8.21 sends them again on a return to the
+- Cross-origin redirects strip caller-supplied `Authorization`,
+  `Proxy-Authorization` and `Cookie`, curl's default without
+  `--location-trusted`, which we do not support. Other caller headers
+  remain. Managed credentials are separate: every hop is signed only
+  under its chosen prefix.
+- A URL prefix in the allow-list, a credential's included, is refused
+  when its host starts with a dot or its path holds `%00`; saving such
+  a credential answers `prefix is not a usable URL prefix`.
+- The headers of a whole redirect chain are held to 256 entries and
+  64 KiB; curl takes more.
+- Once stripped, caller credentials stay stripped for the rest of the
+  chain; curl 8.21 sends them again on a return to the
   first host.
 - A redirect to a URL containing `user:pass@` is followed with that
   userinfo intact at fetch. These are server-selected credentials,
@@ -515,6 +526,27 @@ POSIX shell. Where they part:
   near unexpected token ...`; a runtime error names `bash`, not the
   script and its line.
 
+`test/vendor/just-bash/stderr-scrub.test.ts` pins what every command's
+stderr loses, so that it never names the host. The scrub reads the text,
+not the file system, so it also hits files of the shell's own:
+
+- A path under `/workspace`, `/Users`, `/private`, `/Library`,
+  `/System`, `/nix` or `/snap`, one under a `/home` other than
+  `/home/user`, a Windows path (`C:\x`) and a `file://` URL read
+  `<path>`: `ls: <path>: No such file or directory`.
+- A line that is a JS stack frame (`    at f (/app/a.js:1:2)`) is
+  dropped, so a script file or `bash -c` that prints a log to stderr
+  loses them.
+- Stdout is never touched, nor what a redirection in the script itself
+  sends to stderr (`cat app.log >&2`).
+
+`test/vendor/just-bash/extglob-unsupported.test.ts` pins `!(...)`,
+which the regex engine cannot match: `[[ a == !(b) ]]` answers 2, and a
+`case` pattern, `${x#...}`, `${x%...}` and `${x^^...}` fail with 1, each
+naming the pattern on stderr. `${x/!(a)/b}` leaves the value as it was
+and says nothing. An unquoted `!(...)` file name pattern or `case`
+pattern is a parse error.
+
 `test/vendor/just-bash/assignment-words.test.ts` holds words with `=`
 in for lists, case and array literals to bash 5.3 and pins ours where
 they part:
@@ -545,6 +577,8 @@ assigned plain words to bash 5.3. Where they part:
   keeps the braces.
 - `local` ignores `-r`: `local -r x=1; x=2` and `local -Ar r=(...);
   r[b]=2` succeed, where bash says `readonly variable`.
+- Setting a readonly variable in `(( ))`, `[[ ]]` or `let` ends the
+  script with 1, as `r=2` does; bash prints the error and goes on.
 - `local -A` takes `=(...)` or no value; `local -A m+=(k v)` and
   `local -A q[key]=v` make indexed elements, and `declare -A m+=(k v)`
   drops the words on an existing associative array and makes indexed
@@ -565,6 +599,9 @@ to GNU sed 4.10. Where they part:
 - `\\` followed by a newline in a replacement writes a newline, as
   BusyBox sed does (`s/a/x\\<newline>y/` gives `x`, a newline, `yb`);
   GNU sed refuses it with `unterminated 's' command`, exit 1.
+- A `w` file that is a symbolic link is replaced by a file, and so are
+  the outputs of `sort -o` and `yq -i`: upstream 3.6.5 never writes
+  through a link there. GNU's sed and sort write the file it names.
 
 ## Where our read and mapfile still differ from bash
 

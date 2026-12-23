@@ -6,6 +6,8 @@
  * prefix. Every refusal is exit 2, GNU's trouble.
  */
 
+import { nullPrototype, nullPrototypeCopy } from "../query-engine/safe-object.js";
+
 export type Style =
   | "normal"
   | "unified"
@@ -250,7 +252,7 @@ const unified: Spec = {
   },
 };
 
-const SHORT: Record<string, Spec> = {
+const SHORT = nullPrototype<Record<string, Spec>>({
   a: flag((o) => (o.text = true)),
   b: flag((o) => (o.ignoreSpaceChange = true)),
   B: flag((o) => (o.ignoreBlankLines = true)),
@@ -310,9 +312,9 @@ const SHORT: Record<string, Spec> = {
   X: { arg: "required", apply: (o, v) => o.excludeFiles.push(v) },
   y: flag((o) => setStyle(o, "side")),
   Z: flag((o) => (o.ignoreTrailingSpace = true)),
-};
+});
 
-const LONG: Record<string, Spec> = {
+const LONG = nullPrototype<Record<string, Spec>>({
   normal: flag((o) => setStyle(o, "normal")),
   brief: SHORT.q,
   "report-identical-files": SHORT.s,
@@ -416,13 +418,13 @@ const LONG: Record<string, Spec> = {
   binary: ignored("none"),
   help: flag((o) => (o.help = true)),
   version: SHORT.v,
-};
+});
 
 export function parseDiffArgs(args: string[]): {
   options: DiffOptions;
   operands: string[];
 } {
-  const o: DiffOptions = {
+  const o: DiffOptions = nullPrototypeCopy({
     style: null,
     context: null,
     obsolete: null,
@@ -467,7 +469,7 @@ export function parseDiffArgs(args: string[]): {
     mergeAssist: false,
     lineFormats: [null, null, null],
     groupFormats: [null, null, null, null],
-  };
+  });
   const operands: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];

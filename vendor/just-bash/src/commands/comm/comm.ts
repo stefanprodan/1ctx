@@ -7,9 +7,11 @@
  * - Column 3: lines in both files
  */
 
+import { BoundedStringBuilder } from "../../bounded-builder.js";
 // (1ctx readonly-errors)
 import { readErrorWords } from "../../fs/error-words.js";
 import { decodeBytesToUtf8 } from "../../encoding.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import type {
   ExecResult,
   RuntimeCommand,
@@ -101,8 +103,9 @@ export const commCommand: RuntimeCommand = {
       try {
         const path = ctx.fs.resolvePath(ctx.cwd, file);
         return await ctx.fs.readFile(path);
-      } catch (error) { // (1ctx readonly-errors)
-        readFailure = error;
+      } catch (error) {
+        rethrowFatalExecutionError(error);
+        readFailure = error; // (1ctx readonly-errors)
         return null;
       }
     };
@@ -138,7 +141,10 @@ export const commCommand: RuntimeCommand = {
     // Merge algorithm for sorted files
     let i = 0;
     let j = 0;
-    let output = "";
+    const output = new BoundedStringBuilder(
+      Math.min(ctx.limits.maxOutputSize, ctx.limits.maxStringLength),
+      "comm",
+    );
 
     // Calculate tab prefixes based on suppressed columns
     const col2Prefix = suppress1 ? "" : "\t";
@@ -148,31 +154,31 @@ export const commCommand: RuntimeCommand = {
       if (i >= lines1.length) {
         // Only file2 lines remain
         if (!suppress2) {
-          output += `${col2Prefix}${lines2[j]}\n`;
+          output.append(`${col2Prefix}${lines2[j]}\n`);
         }
         j++;
       } else if (j >= lines2.length) {
         // Only file1 lines remain
         if (!suppress1) {
-          output += `${lines1[i]}\n`;
+          output.append(`${lines1[i]}\n`);
         }
         i++;
       } else if (lines1[i] < lines2[j]) {
         // Line only in file1
         if (!suppress1) {
-          output += `${lines1[i]}\n`;
+          output.append(`${lines1[i]}\n`);
         }
         i++;
       } else if (lines1[i] > lines2[j]) {
         // Line only in file2
         if (!suppress2) {
-          output += `${col2Prefix}${lines2[j]}\n`;
+          output.append(`${col2Prefix}${lines2[j]}\n`);
         }
         j++;
       } else {
         // Line in both files
         if (!suppress3) {
-          output += `${col3Prefix}${lines1[i]}\n`;
+          output.append(`${col3Prefix}${lines1[i]}\n`);
         }
         i++;
         j++;
@@ -181,7 +187,7 @@ export const commCommand: RuntimeCommand = {
 
     // comm emits text; the pipeline handles encoding.
     return {
-      stdout: output,
+      stdout: output.build(),
       stderr: "",
       exitCode: 0,
     };

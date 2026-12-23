@@ -5,8 +5,10 @@
  */
 
 import type { WordNode } from "../../ast/types.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import { createUserRegex } from "../../regex/index.js";
 import { escapeRegex } from "../helpers/regex.js";
+import { refuseUnsupportedPattern } from "../helpers/unsupported-pattern.js";
 import type { InterpreterContext } from "../types.js";
 import type {
   ExpandPartFn,
@@ -65,11 +67,16 @@ export function applyPatternRemoval(
       "pattern removal",
     );
     // Prefix removal: greedy matches longest from start, non-greedy matches shortest
-    return createUserRegex(`^${regexStr}`, "s").replace(value, "");
+    try {
+      return createUserRegex(`^${regexStr}`, "s").replace(value, "");
+    } catch (error) {
+      rethrowFatalExecutionError(error);
+      refuseUnsupportedPattern(error, regexStr); // (1ctx extglob-unsupported)
+      return value;
+    }
   }
   // Suffix removal needs special handling because we need to find
   // the rightmost (shortest) or leftmost (longest) match
-  const regex = createUserRegex(`${regexStr}$`, "s");
   if (greedy) {
     ctx.executionScope.consumeLimited(
       "pattern-removal",
@@ -78,7 +85,13 @@ export function applyPatternRemoval(
       "pattern removal",
     );
     // %% - longest match: use regex directly (finds leftmost match)
-    return regex.replace(value, "");
+    try {
+      return createUserRegex(`${regexStr}$`, "s").replace(value, "");
+    } catch (error) {
+      rethrowFatalExecutionError(error);
+      refuseUnsupportedPattern(error, regexStr); // (1ctx extglob-unsupported)
+      return value;
+    }
   }
   // % - let a greedy prefix consume as much as possible, leaving the shortest
   // suffix that satisfies the user's pattern. This avoids the old quadratic
@@ -89,10 +102,16 @@ export function applyPatternRemoval(
     ctx.limits.maxGlobOperations,
     "pattern removal",
   );
-  const shortest = createUserRegex(`^(?:.*)(${regexStr})$`, "s").exec(value);
-  if (!shortest) return value;
-  const suffix = shortest[1] ?? "";
-  return value.slice(0, value.length - suffix.length);
+  try {
+    const shortest = createUserRegex(`^(?:.*)(${regexStr})$`, "s").exec(value);
+    if (!shortest) return value;
+    const suffix = shortest[1] ?? "";
+    return value.slice(0, value.length - suffix.length);
+  } catch (error) {
+    rethrowFatalExecutionError(error);
+    refuseUnsupportedPattern(error, regexStr); // (1ctx extglob-unsupported)
+    return value;
+  }
 }
 
 /**

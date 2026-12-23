@@ -50,11 +50,16 @@ const blocked = () => {
   }
 };
 
-// a command that tries what the box blocks, and says what it got
+// what the last probe got: a caught violation still fails the whole script,
+// so its output never says
+let seen: string[] = [];
+
+// a command that tries what the box blocks
 const probe = defineCommand(
   "probe",
   async () => {
-    return { stdout: `${blocked()}\n`, stderr: "", exitCode: 0 };
+    seen = [blocked()];
+    return { stdout: "", stderr: "", exitCode: 0 };
   },
   { trusted: false },
 );
@@ -65,14 +70,14 @@ const during = defineCommand(
   async (args, ctx) => {
     const pending =
       args[0] === "read" ? ctx.fs.readFile("/big") : ctx.fs.readdir("/src/lib");
-    const seen: string[] = [];
+    seen = [];
     for (let i = 0; i < 3; i++) {
       await null;
       seen.push(blocked());
     }
     await pending;
     seen.push(blocked());
-    return { stdout: `${seen.join(" ")}\n`, stderr: "", exitCode: 0 };
+    return { stdout: "", stderr: "", exitCode: 0 };
   },
   { trusted: false },
 );
@@ -118,20 +123,21 @@ describe("OverlayFs under the defense-in-depth box", () => {
 
   test.serial("a command after a read stays blocked", async () => {
     expect(await shell().exec("cat /README.md && probe")).toMatchObject({
-      stdout: "hello\nworld\nfunction_constructor\n",
-      stderr: "",
-      exitCode: 0,
+      stdout: "",
+      stderr: expect.stringContaining("security violation"),
+      exitCode: 1,
     });
+    expect(seen).toEqual(["function_constructor"]);
   });
 
   for (const kind of ["read", "readdir"])
     test.serial(`the box stays on while a ${kind} is in flight`, async () => {
-      const blockedAll = Array(4).fill("function_constructor").join(" ");
       expect(await shell().exec(`during ${kind}`)).toMatchObject({
-        stdout: `${blockedAll}\n`,
-        stderr: "",
-        exitCode: 0,
+        stdout: "",
+        stderr: expect.stringContaining("security violation"),
+        exitCode: 1,
       });
+      expect(seen).toEqual(Array(4).fill("function_constructor"));
     });
 
   test.serial(

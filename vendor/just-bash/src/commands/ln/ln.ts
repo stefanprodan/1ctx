@@ -1,3 +1,4 @@
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 // (1ctx readonly-errors)
 import {
   fsErrorCode,
@@ -6,6 +7,7 @@ import {
   writeRefusalWords,
 } from "../../fs/error-words.js";
 import { sanitizeErrorMessage } from "../../fs/sanitize-error.js";
+import { compareFileIdentity } from "../../fs/traversal.js";
 import type {
   ExecResult,
   RuntimeCommand,
@@ -89,12 +91,40 @@ export const lnCommand: RuntimeCommand = {
     const linkName = remaining[1];
     const linkPath = ctx.fs.resolvePath(ctx.cwd, linkName);
 
-    // Check if link already exists
-    if (await ctx.fs.exists(linkPath)) {
+    // For hard links, verify source and destination are not the same entry
+    // before -f removes the destination (otherwise `ln -f a a` deletes `a`).
+    if (!symbolic) {
+      const targetPath = ctx.fs.resolvePath(ctx.cwd, target);
+      if (!(await ctx.fs.exists(targetPath))) {
+        return {
+          stdout: "",
+          stderr: `ln: failed to access '${target}': No such file or directory\n`,
+          exitCode: 1,
+        };
+      }
+      if (
+        targetPath === linkPath ||
+        (await compareFileIdentity(ctx.fs, targetPath, linkPath)) === "same"
+      ) {
+        return {
+          stdout: "",
+          stderr: `ln: '${target}' and '${linkName}' are the same file\n`,
+          exitCode: 1,
+        };
+      }
+    }
+
+    // Check if link entry already exists (use lstat so broken symlinks are seen)
+    const linkEntryExists = await ctx.fs
+      .lstat(linkPath)
+      .then(() => true)
+      .catch(() => false);
+    if (linkEntryExists) {
       if (force) {
         try {
           await ctx.fs.rm(linkPath, { force: true });
         } catch (error) {
+          rethrowFatalExecutionError(error);
           // (1ctx readonly-errors)
           const words = isReadOnlyError(error)
             ? "Read-only file system"
@@ -133,6 +163,7 @@ export const lnCommand: RuntimeCommand = {
         await ctx.fs.link(targetPath, linkPath);
       }
     } catch (e) {
+      rethrowFatalExecutionError(e);
       const err = e as Error;
       if (err.message.includes("EPERM")) {
         // Only `link` reports EPERM for a directory. `symlink` reports it on a

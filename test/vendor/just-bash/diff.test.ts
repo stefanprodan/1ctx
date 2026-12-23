@@ -29,6 +29,17 @@ describe("diff", () => {
     }
   });
 
+  test("refuses an option named as an Object.prototype member", async () => {
+    const { bash } = shell({ a: "a\n", b: "b\n" });
+    for (const option of ["--toString", "--constructor"]) {
+      const result = await bash.exec(`diff ${option} a b`);
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr).toStartWith(
+        `diff: unrecognized option '${option}'\n`,
+      );
+    }
+  });
+
   test("writes the files' own bytes through a redirect", async () => {
     const { fs, bash } = shell({
       a: new Uint8Array([0x63, 0xe9, 0x0a]),

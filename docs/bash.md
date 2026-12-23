@@ -139,9 +139,8 @@ that shell that shows a file on the chat page.
   first hop and the web fetch's transport (`_fetch`) every redirect.
   Exempt are a host the listed mode names and a credential's prefix,
   both admin choices. Webfetch follows the same rule.
-- **Every redirect stays on HTTP or HTTPS.**
-  A body refused for its declared size or malformed redirect location
-  is cancelled without waiting for cleanup.
+- **Every redirect stays on HTTP or HTTPS.** A body refused for its
+  declared size or a malformed redirect is cancelled, not awaited.
 - **Request bodies keep their bytes.** `--data-binary @file` and `@-`
   cross the worker protocol as bytes, never decoded text.
 - **Downloads go to `/tmp`.** Non-text bytes in `/knowledge` fail the
@@ -155,10 +154,10 @@ that shell that shows a file on the chat page.
   `createSecureFetch`, its prefix the one allow-list entry, or else the
   web fetch. So a signed redirect off its prefix is refused, and an
   unsigned request redirected into a prefix stays unsigned.
-- **Caller credentials stop at an origin change.** Redirects strip
-  caller-supplied `Authorization` and `Cookie` across origins, curl's
-  default without `--location-trusted`. Other caller headers remain;
-  managed headers are still derived separately for each hop.
+- **Caller credentials stop at an origin change.** Redirects strip the
+  caller's `Authorization`, `Proxy-Authorization` and `Cookie` across
+  origins, as curl does without `--location-trusted`. Other caller
+  headers remain; managed ones are derived again for each hop.
 - **Each credential is checked at every command.** A row gone, unbound
   or differing from the send's is refused, and its key is read through
   `readKey()` then, so a replaced file applies to the next command.

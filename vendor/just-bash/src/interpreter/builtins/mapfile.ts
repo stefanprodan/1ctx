@@ -18,7 +18,7 @@ import type { ExecResult } from "../../types.js";
 import { ExecutionLimitError } from "../errors.js";
 import { clearArray, setArrayElement } from "../helpers/array.js";
 import { decodeInput, delimiterByte } from "../helpers/read-input.js";
-import { checkReadonlyError } from "../helpers/readonly.js";
+import { checkNamerefReadonlyError } from "../helpers/readonly.js";
 import { result } from "../helpers/result.js";
 import type { InterpreterContext } from "../types.js";
 
@@ -74,7 +74,7 @@ export function handleMapfile(
     return result("", "mapfile: invalid array origin\n", 1);
   }
   // Authorization precedes parsing/consuming potentially large input.
-  checkReadonlyError(ctx, arrayName, "mapfile");
+  checkNamerefReadonlyError(ctx, arrayName, "mapfile");
 
   // Use stdin from parameter, or fall back to groupStdin
   let effectiveStdin = stdin;
@@ -165,6 +165,13 @@ export function handleMapfile(
     }
     pushLine(line);
     lineCount++;
+  }
+
+  if (
+    lines.length > 0 &&
+    origin > Number.MAX_SAFE_INTEGER - (lines.length - 1)
+  ) {
+    return result("", "mapfile: invalid array origin\n", 1);
   }
 
   const existingKeys = new Set(

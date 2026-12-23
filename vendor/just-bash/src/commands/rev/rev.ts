@@ -9,8 +9,9 @@
  */
 
 // (1ctx readonly-errors)
-// (1ctx readonly-errors)
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import { fsErrorCode } from "../../fs/error-words.js";
+import { BoundedStringBuilder } from "../../bounded-builder.js";
 import { decodeBytesToUtf8 } from "../../encoding.js";
 import type {
   ExecResult,
@@ -62,10 +63,13 @@ export const rev: RuntimeCommand = {
         files.push(arg);
       }
     }
-    let output = "";
+    const output = new BoundedStringBuilder(
+      Math.min(ctx.limits.maxOutputSize, ctx.limits.maxStringLength),
+      "rev",
+    );
 
     // Process function for content
-    const processContent = (content: string): string => {
+    const processContent = (content: string): void => {
       const lines = content.split("\n");
       // Handle trailing newline - if content ends with \n, last element is empty
       const hasTrailingNewline =
@@ -73,8 +77,13 @@ export const rev: RuntimeCommand = {
       if (hasTrailingNewline) {
         lines.pop();
       }
-      const reversed = lines.map(reverseString);
-      return reversed.join("\n") + (hasTrailingNewline ? "\n" : "");
+      for (let i = 0; i < lines.length; i++) {
+        if (i > 0) output.append("\n");
+        output.append(reverseString(lines[i]));
+      }
+      if (hasTrailingNewline) {
+        output.append("\n");
+      }
     };
 
     if (files.length === 0) {
@@ -82,14 +91,14 @@ export const rev: RuntimeCommand = {
       // first — reversing the latin1 bytes of a multibyte sequence would
       // shred valid UTF-8 into garbage.
       const input = decodeBytesToUtf8(ctx.stdin) ?? "";
-      output = processContent(input);
+      processContent(input);
     } else {
       // Process each file
       for (const file of files) {
         if (file === "-") {
           // Dash means read from stdin
           const input = decodeBytesToUtf8(ctx.stdin) ?? "";
-          output += processContent(input);
+          processContent(input);
         } else {
           const filePath = ctx.fs.resolvePath(ctx.cwd, file);
           // (1ctx readonly-errors) a file over the read limit says so
@@ -97,21 +106,22 @@ export const rev: RuntimeCommand = {
           try {
             content = await ctx.fs.readFile(filePath);
           } catch (error) {
+            rethrowFatalExecutionError(error);
             if (fsErrorCode(error) !== "EFBIG") throw error;
             return {
               exitCode: 1,
-              stdout: output,
+              stdout: output.toString(),
               stderr: `rev: ${file}: File too large\n`,
             };
           }
           if (content === null) {
             return {
               exitCode: 1,
-              stdout: output,
+              stdout: output.build(),
               stderr: `rev: ${file}: No such file or directory\n`,
             };
           }
-          output += processContent(content);
+          processContent(content);
         }
       }
     }
@@ -119,7 +129,7 @@ export const rev: RuntimeCommand = {
     // rev emits text; the pipeline handles encoding.
     return {
       exitCode: 0,
-      stdout: output,
+      stdout: output.build(),
       stderr: "",
     };
   },

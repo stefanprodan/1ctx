@@ -4,6 +4,24 @@ import { ControlFlowError } from "./interpreter/errors.js";
 import type { ExecResult } from "./types.js";
 
 /**
+ * A result with its stderr rewritten. The bytes already charged stay charged;
+ * only as many as the new text holds are carried as counted, so the budget is
+ * never refunded nor charged twice (1ctx stderr-accounting)
+ */
+export function withStderr<T extends ExecResult>(result: T, stderr: string): T {
+  const counted = result.internalOutputAccounting;
+  if (!counted) return { ...result, stderr };
+  return {
+    ...result,
+    stderr,
+    internalOutputAccounting: {
+      stdout: counted.stdout,
+      stderr: Math.min(counted.stderr, utf8ByteLength(stderr)),
+    },
+  };
+}
+
+/**
  * Chunked interpreter-output sink backed by the one top-level execution
  * budget. Accounting metadata follows bytes as compound commands relay child
  * results, avoiding both budget refreshes and double charging.

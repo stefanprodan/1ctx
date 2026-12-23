@@ -170,31 +170,37 @@ describe("the defense-in-depth box on bun", () => {
         async () => {
           try {
             new Function("return 1");
-            return { stdout: "unblocked\\n", stderr: "", exitCode: 0 };
+            probed = "unblocked";
           } catch (error) {
-            return { stdout: (error.violation?.type ?? "error") + "\\n", stderr: "", exitCode: 0 };
+            probed = error.violation?.type ?? "error";
           }
+          return { stdout: "", stderr: "", exitCode: 0 };
         },
         { trusted: false },
       );
+      let probed = "not run";
       const fs = new InMemoryFs();
       fs.writeFileLazy("/late.md", async () => {
         await new Promise((done) => setTimeout(done, 0));
         return "LATE\\n";
       });
       const bash = new Bash({ defenseInDepth: true, fs, customCommands: [probe] });
+      const read = await bash.exec("cat /late.md");
+      // a caught violation still fails the whole script
       const result = await bash.exec("cat /late.md && probe");
       console.log(JSON.stringify({
+        read: read.stdout,
+        probed,
         stdout: result.stdout,
-        stderr: result.stderr,
         exitCode: result.exitCode,
       }));
       process.exit(0);
     `);
     expect(JSON.parse(out)).toEqual({
-      stdout: "LATE\nfunction_constructor\n",
-      stderr: "",
-      exitCode: 0,
+      read: "LATE\n",
+      probed: "function_constructor",
+      stdout: "",
+      exitCode: 1,
     });
   }, 20_000);
 

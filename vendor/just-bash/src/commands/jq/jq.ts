@@ -5,9 +5,13 @@
  */
 
 import { decodeBytesToUtf8 } from "../../encoding.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import { sanitizeErrorMessage } from "../../fs/sanitize-error.js";
 import { processEnv } from "../../helpers/env.js";
-import { ExecutionLimitError } from "../../interpreter/errors.js";
+import {
+  ExecutionAbortedError,
+  ExecutionLimitError,
+} from "../../interpreter/errors.js";
 import {
   assertDefenseContext,
   awaitWithDefenseContext,
@@ -19,6 +23,7 @@ import type {
   RuntimeCommandContext,
 } from "../../types.js";
 import { readFiles } from "../../utils/file-reader.js";
+import { safeJsonParse } from "../../utils/json.js";
 import { hasHelpFlag, showHelp, unknownOption } from "../help.js";
 import { utf8ByteLength } from "../printf/escapes.js";
 import {
@@ -28,7 +33,6 @@ import {
   type QueryValue,
 } from "../query-engine/index.js";
 import { formatJsonValue } from "../query-engine/json-output.js";
-import { sanitizeParsedData } from "../query-engine/safe-object.js";
 import { getValueDepth } from "../query-engine/value-operations.js";
 
 function escapeControlChar(char: string): string {
@@ -89,8 +93,12 @@ function parseJsonSlice(
   input: string,
   startPos: number,
   endPos: number,
+  limits: { maxDepth: number; maxElements: number },
 ): unknown {
-  return JSON.parse(sanitizeJsonControlChars(input.slice(startPos, endPos)));
+  return safeJsonParse(
+    sanitizeJsonControlChars(input.slice(startPos, endPos)),
+    limits,
+  );
 }
 
 /**
@@ -162,12 +170,7 @@ function parseJsonStream(
         );
       }
 
-      appendResult(
-        sanitizeParsedData(parseJsonSlice(input, startPos, pos), {
-          maxDepth: limits.maxDepth,
-          maxElements: limits.maxElements,
-        }),
-      );
+      appendResult(parseJsonSlice(input, startPos, pos, limits));
     } else if (char === '"') {
       // Parse string
       let isEscaped = false;
@@ -184,15 +187,11 @@ function parseJsonStream(
         }
         pos++;
       }
-      appendResult(
-        sanitizeParsedData(parseJsonSlice(input, startPos, pos), limits),
-      );
+      appendResult(parseJsonSlice(input, startPos, pos, limits));
     } else if (char === "-" || (char >= "0" && char <= "9")) {
       // Parse number
       while (pos < len && /[\d.eE+-]/.test(input[pos])) pos++;
-      appendResult(
-        sanitizeParsedData(parseJsonSlice(input, startPos, pos), limits),
-      );
+      appendResult(parseJsonSlice(input, startPos, pos, limits));
     } else if (input.slice(pos, pos + 4) === "true") {
       appendResult(true);
       pos += 4;
@@ -322,7 +321,8 @@ export const jqCommand: RuntimeCommand = {
         let parsed: unknown[];
         try {
           parsed = parseJsonStream(a.trim(), jsonLimits);
-        } catch {
+        } catch (e) {
+          rethrowFatalExecutionError(e);
           return jqArgError("invalid JSON text passed to --jsonargs");
         }
         if (parsed.length !== 1) {
@@ -403,7 +403,8 @@ export const jqCommand: RuntimeCommand = {
         let parsed: unknown[];
         try {
           parsed = parseJsonStream(json.trim(), jsonLimits);
-        } catch {
+        } catch (e) {
+          rethrowFatalExecutionError(e);
           return jqArgError("invalid JSON text passed to --argjson");
         }
         if (parsed.length !== 1) {
@@ -512,7 +513,8 @@ export const jqCommand: RuntimeCommand = {
               name,
               trimmed ? parseJsonStream(trimmed, jsonLimits) : [],
             );
-          } catch {
+          } catch (e) {
+            rethrowFatalExecutionError(e);
             return jqArgError("invalid JSON text passed to --slurpfile");
           }
         }
@@ -632,12 +634,7 @@ export const jqCommand: RuntimeCommand = {
           );
           lastFailed = false;
         } catch (e) {
-          if (
-            e instanceof SecurityViolationError ||
-            e instanceof ExecutionLimitError
-          ) {
-            throw e;
-          }
+          rethrowFatalExecutionError(e);
           const msg = sanitizeErrorMessage((e as Error).message);
           if (msg.includes("Unknown function") || msg.endsWith("is not defined")) {
             throw e;
@@ -859,7 +856,10 @@ export const jqCommand: RuntimeCommand = {
         exitCode,
       };
     } catch (e) {
-      if (e instanceof SecurityViolationError) {
+      if (
+        e instanceof SecurityViolationError ||
+        e instanceof ExecutionAbortedError
+      ) {
         throw e;
       }
       if (e instanceof ExecutionLimitError) {

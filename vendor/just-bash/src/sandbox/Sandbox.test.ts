@@ -318,7 +318,8 @@ describe("Sandbox API", () => {
       const sandbox = await Sandbox.create();
       const cmd = await sandbox.runCommand({
         cmd: "sleep",
-        args: ["1"],
+        // (1ctx suite-timing) longer than the test's timeout
+        args: ["60"],
         detached: true,
       });
       const start = Date.now();

@@ -1,4 +1,5 @@
 import { latin1FromBytes } from "../../encoding.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 // (1ctx readonly-errors)
 import { fsErrorWords } from "../../fs/error-words.js";
 import type {
@@ -59,6 +60,7 @@ export const teeCommand: RuntimeCommand = {
           await ctx.fs.writeFile(filePath, content, "binary");
         }
       } catch (error) {
+        rethrowFatalExecutionError(error);
         // (1ctx readonly-errors) GNU's words for why, not always ENOENT
         const words = fsErrorWords(error) ?? "No such file or directory";
         stderr += `tee: ${file}: ${words}\n`;

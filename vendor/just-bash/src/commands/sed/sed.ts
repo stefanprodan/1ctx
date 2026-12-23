@@ -1,12 +1,17 @@
 import { decodeBytesToUtf8 } from "../../encoding.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 // (1ctx readonly-errors)
 import {
   fsErrorWords,
   readErrorWords,
   writeRefusalWords,
 } from "../../fs/error-words.js";
+import { writeFileReplacingSymlink } from "../../fs/safe-write.js";
 import { sanitizeErrorMessage } from "../../fs/sanitize-error.js";
-import { ExecutionLimitError } from "../../interpreter/errors.js";
+import {
+  ExecutionAbortedError,
+  ExecutionLimitError,
+} from "../../interpreter/errors.js";
 import type { ExecutionLimits } from "../../limits.js";
 import {
   assertDefenseContext,
@@ -116,8 +121,10 @@ async function processContent(
   // Only auto-print should have its trailing newline stripped when input has no trailing newline
   let lastOutputWasAutoPrint = false;
 
-  // Extract max output size from limits
-  const maxOutputSize = limits?.maxStringLength ?? 0;
+  // Extract max output size from limits (respect both maxStringLength and maxOutputSize)
+  const maxOutputSize = limits
+    ? Math.min(limits.maxStringLength, limits.maxOutputSize)
+    : 0;
   const appendOutput = (text: string): void => {
     output += text;
     if (maxOutputSize > 0 && output.length > maxOutputSize) {
@@ -137,6 +144,7 @@ async function processContent(
   const fileLineCache = new Map<string, string[]>();
   const fileLinePositions = new Map<string, number>();
   const fileWrites = new Map<string, string>();
+  let totalFileWriteChars = 0;
 
   // Convert to SedExecutionLimits format
   const sedLimits: SedExecutionLimits | undefined = limits
@@ -183,8 +191,9 @@ async function processContent(
       // Execute commands - lines consumed are tracked in state.linesConsumedInCycle
       executeCommands(commands, state, ctx, sedLimits);
 
-      // Process pending file reads
+      // Process pending file reads within output size budget
       if (fs && cwd) {
+        let pendingReadChars = 0;
         for (const read of state.pendingFileReads) {
           const filePath = fs.resolvePath(cwd, read.filename);
           try {
@@ -194,7 +203,18 @@ async function processContent(
                 "read command file",
                 () => fs.readFile(filePath),
               );
-              state.appendBuffer.push(fileContent.replace(/\n$/, ""));
+              const trimmed = fileContent.replace(/\n$/, "");
+              if (
+                maxOutputSize > 0 &&
+                trimmed.length + 1 > maxOutputSize - pendingReadChars
+              ) {
+                throw new ExecutionLimitError(
+                  `sed: output size limit exceeded (${maxOutputSize} bytes)`,
+                  "string_length",
+                );
+              }
+              pendingReadChars += trimmed.length + 1;
+              state.appendBuffer.push(trimmed);
             } else {
               // R command - read one line from file
               if (!fileLineCache.has(filePath)) {
@@ -208,20 +228,39 @@ async function processContent(
               const fileLines = fileLineCache.get(filePath);
               const pos = fileLinePositions.get(filePath);
               if (fileLines && pos !== undefined && pos < fileLines.length) {
-                state.appendBuffer.push(fileLines[pos]);
+                const lineText = fileLines[pos];
+                if (
+                  maxOutputSize > 0 &&
+                  lineText.length + 1 > maxOutputSize - pendingReadChars
+                ) {
+                  throw new ExecutionLimitError(
+                    `sed: output size limit exceeded (${maxOutputSize} bytes)`,
+                    "string_length",
+                  );
+                }
+                pendingReadChars += lineText.length + 1;
+                state.appendBuffer.push(lineText);
                 fileLinePositions.set(filePath, pos + 1);
               }
             }
           } catch (e) {
-            if (e instanceof SecurityViolationError) {
-              throw e;
-            }
+            rethrowFatalExecutionError(e);
             // File not found - silently ignore (matches GNU sed behavior)
           }
         }
 
-        // Accumulate file writes
+        // Accumulate file writes within the output size budget
         for (const write of state.pendingFileWrites) {
+          if (
+            maxOutputSize > 0 &&
+            write.content.length > maxOutputSize - totalFileWriteChars
+          ) {
+            throw new ExecutionLimitError(
+              `sed: output size limit exceeded (${maxOutputSize} bytes)`,
+              "string_length",
+            );
+          }
+          totalFileWriteChars += write.content.length;
           const filePath = fs.resolvePath(cwd, write.filename);
           const existing = fileWrites.get(filePath) || "";
           fileWrites.set(filePath, existing + write.content);
@@ -322,12 +361,10 @@ async function processContent(
     for (const [filePath, fileContent] of fileWrites) {
       try {
         await withDefenseContext("flush pending file writes", () =>
-          fs.writeFile(filePath, fileContent),
+          writeFileReplacingSymlink(fs, filePath, fileContent),
         );
       } catch (e) {
-        if (e instanceof SecurityViolationError) {
-          throw e;
-        }
+        rethrowFatalExecutionError(e);
         // (1ctx readonly-errors) a refused w file fails as GNU sed's open
         // does; any other write error is still ignored
         const words = writeRefusalWords(e);
@@ -466,9 +503,7 @@ export const sedCommand: RuntimeCommand = {
           }
         }
       } catch (e) {
-        if (e instanceof SecurityViolationError) {
-          throw e;
-        }
+        rethrowFatalExecutionError(e);
         return {
           stdout: "",
           stderr: `sed: couldn't open file ${scriptFile}: No such file or directory\n`,
@@ -544,14 +579,14 @@ export const sedCommand: RuntimeCommand = {
           }
           try {
             await withDefenseContext("in-place output write", () =>
-              ctx.fs.writeFile(filePath, result.output),
+              writeFileReplacingSymlink(ctx.fs, filePath, result.output),
             );
           } catch (e) {
+            rethrowFatalExecutionError(e);
             // (1ctx readonly-errors) GNU sed writes a temporary file beside
             // the file, and names it when that fails
             const words = fsErrorWords(e);
-            if (words === undefined || e instanceof SecurityViolationError)
-              throw e;
+            if (words === undefined) throw e;
             const slash = file.lastIndexOf("/");
             const dir = slash < 0 ? "." : file.slice(0, slash) || "";
             return {
@@ -561,7 +596,10 @@ export const sedCommand: RuntimeCommand = {
             };
           }
         } catch (e) {
-          if (e instanceof SecurityViolationError) {
+          if (
+            e instanceof SecurityViolationError ||
+            e instanceof ExecutionAbortedError
+          ) {
             throw e;
           }
           if (e instanceof ExecutionLimitError) {
@@ -607,7 +645,10 @@ export const sedCommand: RuntimeCommand = {
           exitCode: result.exitCode ?? 0,
         };
       } catch (e) {
-        if (e instanceof SecurityViolationError) {
+        if (
+          e instanceof SecurityViolationError ||
+          e instanceof ExecutionAbortedError
+        ) {
           throw e;
         }
         if (e instanceof ExecutionLimitError) {
@@ -642,7 +683,10 @@ export const sedCommand: RuntimeCommand = {
             ctx.fs.readFile(filePath),
           );
         } catch (e) {
-          if (e instanceof SecurityViolationError) {
+          if (
+            e instanceof SecurityViolationError ||
+            e instanceof ExecutionAbortedError
+          ) {
             throw e;
           }
           if (e instanceof ExecutionLimitError) {
@@ -690,7 +734,10 @@ export const sedCommand: RuntimeCommand = {
         exitCode: result.exitCode ?? 0,
       };
     } catch (e) {
-      if (e instanceof SecurityViolationError) {
+      if (
+        e instanceof SecurityViolationError ||
+        e instanceof ExecutionAbortedError
+      ) {
         throw e;
       }
       if (e instanceof ExecutionLimitError) {

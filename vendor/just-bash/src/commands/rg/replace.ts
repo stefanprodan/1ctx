@@ -5,6 +5,9 @@
  * not exist, is empty; a `$` that starts no reference stays as it is.
  */
 
+import { BoundedStringBuilder } from "../../bounded-builder.js";
+import { ExecutionLimitError } from "../../interpreter/errors.js";
+
 type Part = string | number | { name: string };
 
 function reference(name: string): Part {
@@ -13,7 +16,7 @@ function reference(name: string): Part {
 
 export function compileReplacement(
   template: string,
-): (match: RegExpExecArray) => string {
+): (match: RegExpExecArray, maxBytes?: number) => string {
   const parts: Part[] = [];
   let literal = "";
   let i = 0;
@@ -55,13 +58,21 @@ export function compileReplacement(
     i = end;
   }
   if (literal !== "") parts.push(literal);
-  return (match) => {
-    let out = "";
+  return (match, maxBytes = Number.MAX_SAFE_INTEGER) => {
+    const out = new BoundedStringBuilder(
+      maxBytes,
+      "search replacement",
+      () =>
+        new ExecutionLimitError(
+          `search: output size limit exceeded (${maxBytes} bytes)`,
+          "output_size",
+        ),
+    );
     for (const part of parts) {
-      if (typeof part === "string") out += part;
-      else if (typeof part === "number") out += match[part] ?? "";
-      else out += match.groups?.[part.name] ?? "";
+      if (typeof part === "string") out.append(part);
+      else if (typeof part === "number") out.append(match[part] ?? "");
+      else out.append(match.groups?.[part.name] ?? "");
     }
-    return out;
+    return out.build();
   };
 }

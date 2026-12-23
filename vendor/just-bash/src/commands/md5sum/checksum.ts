@@ -6,6 +6,7 @@
 // (1ctx readonly-errors)
 import { readErrorWords } from "../../fs/error-words.js";
 import { decodeBytesToUtf8, latin1FromBytes } from "../../encoding.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import type {
   ExecResult,
   RuntimeCommand,
@@ -192,8 +193,9 @@ export function createChecksumCommand(
         }
         try {
           return await ctx.fs.readFileBuffer(ctx.fs.resolvePath(ctx.cwd, file));
-        } catch (error) { // (1ctx readonly-errors)
-          readFailure = error;
+        } catch (error) {
+          rethrowFatalExecutionError(error);
+          readFailure = error; // (1ctx readonly-errors)
           return null;
         }
       };

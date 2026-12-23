@@ -15,9 +15,11 @@
  */
 
 import type { ArithmeticCommandNode } from "../../ast/types.js";
+import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
 import { parse } from "../../parser/parser.js";
 import type { ExecResult } from "../../types.js";
 import { evaluateArithmetic } from "../arithmetic.js";
+import { ArithmeticError, ControlFlowError } from "../errors.js";
 import { failure, result } from "../helpers/result.js";
 import type { InterpreterContext } from "../types.js";
 
@@ -93,6 +95,14 @@ export async function handleLet(
         }
       }
     } catch (error) {
+      rethrowFatalExecutionError(error);
+      // (1ctx arith-status)
+      if (
+        error instanceof ControlFlowError &&
+        !(error instanceof ArithmeticError)
+      ) {
+        throw error;
+      }
       return failure(`bash: let: ${expr}: ${(error as Error).message}\n`);
     }
   }

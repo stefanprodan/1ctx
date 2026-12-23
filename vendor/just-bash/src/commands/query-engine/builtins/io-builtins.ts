@@ -6,7 +6,7 @@
 
 import { assertQueryResultCapacity, type EvalContext } from "../evaluator.js";
 import type { AstNode } from "../parser.js";
-import { jqJson } from "../jq-text.js";
+import { boundedJson } from "../json-output.js";
 import type { QueryValue } from "../value-operations.js";
 
 type EvalFn = (
@@ -31,13 +31,13 @@ export function evalIoBuiltin(
       for (const shown of args.length === 0
         ? [value]
         : evaluate(value, args[0], ctx)) {
-        ctx.log?.(`["DEBUG:",${jqJson(shown)}]\n`);
+        ctx.log?.(`["DEBUG:",${boundedJson(shown, ctx)}]\n`);
       }
       return [value];
     case "stderr":
       // the input as is, a string raw, with no newline (1ctx jq-stderr)
       if (args.length > 0) return null;
-      ctx.log?.(typeof value === "string" ? value : jqJson(value));
+      ctx.log?.(typeof value === "string" ? value : boundedJson(value, ctx));
       return [value];
     case "input": {
       // the next input; with none left jq 1.8 stops with `break` (1ctx jq-inputs)
