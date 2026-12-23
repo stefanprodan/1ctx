@@ -101,7 +101,7 @@ describe("automations", () => {
     ]);
     // the row names its agent, credited on a line of a send that ended
     expect(feed.rows[0].agent).toBe("coder");
-    expect(
+    await expect(
       (await chat.member.call("GET", "/api/sessions?origin=chat")).json(),
     ).resolves.toMatchObject({ rows: [] });
 

@@ -16,7 +16,7 @@ export type ShellTools = {
 
 export const SHELL_VERSIONS = {
   python: "3.15",
-  bun: "1.4",
+  bun: "1.5",
   go: "1.27",
   rust: "1.100",
 } as const;

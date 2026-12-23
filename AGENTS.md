@@ -290,8 +290,8 @@ fixture under `test/fixtures/structure/`.
   A test's clock counts its neighbours' work, so the default timeout
   is 20 s. No test asserts elapsed time or lets a real sleep, timer or
   poll budget decide it: a fake clock, an awaited event or counted
-  work. A promise that may never settle takes a plain `await`, never
-  `expect(p).rejects` or `.resolves`, where Bun's timeout never fires.
+  work. `expect(p).rejects` and `.resolves` return a promise and are
+  always awaited.
 - **Comments explain why, never what.** Style is Biome's: 2 spaces,
   double quotes, semicolons, trailing commas, 80 columns.
 - **UI copy is short and plain.** No em-dashes anywhere. A send (one

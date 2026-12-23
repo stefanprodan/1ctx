@@ -76,16 +76,18 @@ describe("slash commands", () => {
     await runCommand(compact, null, handlers);
     await runCommand(fork, null, handlers);
     expect(calls).toEqual(["rename:My Chat", "compact", "fork:second try"]);
-    expect(runCommand(commandOf("/fork")!, null, handlers)).rejects.toThrow(
-      "/fork needs a name",
+    await expect(
+      runCommand(commandOf("/fork")!, null, handlers),
+    ).rejects.toThrow("/fork needs a name");
+    await expect(
+      runCommand(rename, "a reply is running", handlers),
+    ).rejects.toThrow("/rename: a reply is running");
+    await expect(runCommand(compact, null, {})).rejects.toThrow(
+      "/compact: not now",
     );
-    expect(runCommand(rename, "a reply is running", handlers)).rejects.toThrow(
-      "/rename: a reply is running",
-    );
-    expect(runCommand(compact, null, {})).rejects.toThrow("/compact: not now");
-    expect(runCommand(commandOf("/rename")!, null, handlers)).rejects.toThrow(
-      "/rename needs a title",
-    );
+    await expect(
+      runCommand(commandOf("/rename")!, null, handlers),
+    ).rejects.toThrow("/rename needs a title");
     expect(calls.length).toBe(3);
   });
 
@@ -97,9 +99,9 @@ describe("slash commands", () => {
     ]);
     expect(commandMatches("/re", false)).toEqual([]);
     const rest = { onCompact: async () => {}, onFork: async () => {} };
-    expect(runCommand(commandOf("/rename Mine")!, null, rest)).rejects.toThrow(
-      "/rename: only the owner or an admin",
-    );
+    await expect(
+      runCommand(commandOf("/rename Mine")!, null, rest),
+    ).rejects.toThrow("/rename: only the owner or an admin");
     await runCommand(commandOf("/compact")!, null, rest);
   });
 

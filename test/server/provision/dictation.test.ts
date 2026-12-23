@@ -47,9 +47,9 @@ const held = (app: TestApp) =>
 const idOf = (app: TestApp, name: string) =>
   app.providers.list().find((row) => row.name === name)!.id;
 
-async function run(
-  body: (app: TestApp, apply: typeof applied) => Promise<void>,
-) {
+type Apply = (...objects: ReturnType<typeof object>[]) => Promise<string[]>;
+
+async function run(body: (app: TestApp, apply: Apply) => Promise<void>) {
   const app = await testApp({
     activate: false,
     secrets: { "provider-router": "router-key" },

@@ -38,7 +38,7 @@ describe("bash's tools by image variant", () => {
       "Install with uv run --with pkg or a venv under $HOME. ",
     );
     expect(words("bun")).toContain(
-      "Linux sandbox: Python 3.15 with uv, Bun 1.4 (node and npx run on Bun), git, make, jq, yq, rg and pdftotext. /knowledge",
+      "Linux sandbox: Python 3.15 with uv, Bun 1.5 (node and npx run on Bun), git, make, jq, yq, rg and pdftotext. /knowledge",
     );
     expect(words("bun")).toContain(
       "Install with uv run --with pkg, a venv under $HOME, or bun add in a project under $HOME. ",
