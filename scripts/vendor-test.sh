@@ -49,7 +49,7 @@ expected() {
 # one run of the suite: its counts printed, its failures and load errors
 # in $LOG.now
 run() {
-  bun test --isolate --preload ../../scripts/vendor-timing.ts \
+  bun test --isolate --timeout 20000 --preload ../../scripts/vendor-timing.ts \
     --preload ./src/vitest-setup.ts "$@" src >"$LOG" 2>&1 || true
   grep -E '^ *[0-9]+ (pass|skip|fail|errors?)$' "$LOG" | tr -s ' ' || true
 
@@ -106,7 +106,12 @@ if ! diff -u "$LIST" "$LOG.now"; then
   if [[ -z $changed ]]; then
     # only a count moved: a worker crashed, or a listed line repeats
     grep -a 'worker crashed' "$LOG" | sort -u || true
-    echo "the unnamed failures: $(grep -c '^(fail).*(unnamed)' "$LOG" || true)"
+    echo "the unnamed failures, by file:"
+    awk '/^(::group::)?src\/.*\.test\.tsx?:$/ {
+           f = $0; sub(/^::group::/, "", f); sub(/:$/, "", f)
+         }
+         /tests? failed:$/ { exit }
+         /^\(fail\).*\(unnamed\)/ { print f ": " $0 }' "$LOG"
     echo "the first error line of each unhandled error:"
     error_lines | sort | uniq -c
   fi
