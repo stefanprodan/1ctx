@@ -68,25 +68,39 @@ never written in a tracked file.
 
 The sandbox shell (`docs/sandbox.md`) needs OpenShell's gateway beside
 the server. `scripts/openshell.sh` installs it from the pinned
-release (0.1.9, its sha256 checked), makes its certificates once,
+release (0.1.12, its sha256 checked), makes its certificates once,
 writes its config and runs it; never Homebrew, never `openshell
 gateway add`.
 
+- **The gateway, its Docker driver and `@ai-openshell/sdk` are one
+  version.** The driver is a second binary, which the gateway launches
+  from `driver_dir`, our `bin/`. Dependabot ignores the SDK, so the
+  three move in one commit, to a release that publishes the driver for
+  every target the script names; some publish none.
+- **An upgrade keeps the directory.** The binaries and the driver's two
+  images are fetched before the gateway stops; the server then sweeps
+  the old sandboxes. The new version migrates `state/`, so an older
+  gateway refuses it: to go back, stop the gateway, move `state/`
+  away, remove the containers and volumes under the instance label,
+  and install the older version. `tls/` stays, and the server makes
+  the sandboxes and providers again.
 - **macOS needs Apple silicon and Docker Desktop running.** OpenShell
-  0.1.9 publishes no Intel macOS gateway. The script fails at once when
+  0.1.12 publishes no Intel macOS gateway. The script fails at once when
   `docker info` does not answer. Repositories need Docker Desktop on
   Docker VMM: on the Apple Virtualization framework its shares refuse
   every read of a repository's bind (`docs/sandbox.md`).
 - **The config is fixed:** the Docker driver with bridge supervisor
   networking calling back on `https://host.openshell.internal:<port>`
   (under Docker Desktop `127.0.0.1` is the container's own), push
-  policy delivery, bind mounts on and resource admission off for the
-  repositories' binds, `sandbox_label = "1ctx-<instance id>"`, and
+  policy delivery, no `gateway.d` merged, bind mounts on and resource
+  admission off for the repositories' binds, `sandbox_label = "1ctx-<instance id>"`, and
   telemetry off. It listens on `127.0.0.1:<port>`, its unauthenticated
   `/healthz` on the port plus 10000, metrics off. A start refuses
   either port held by another process, and health counts only once the
   listener is the gateway's own pid. Its log moves to `gateway.log.1`
-  at each start.
+  at each start. A directory whose path leaves the driver's socket over
+  macOS's 103 bytes reaches its state through a link,
+  `~/.cache/1ctx/openshell-<port>`, which a clean removes.
 - **Its client bundle is the `openshell-` keys.** The CA, client
   certificate and key are copied into the secrets folder as
   `openshell-gateway-{ca,cert,key}.key`; the endpoint is
