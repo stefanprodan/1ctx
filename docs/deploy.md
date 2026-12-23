@@ -83,7 +83,9 @@ gateway add`.
   gateway refuses it: to go back, stop the gateway, move `state/`
   away, remove the containers and volumes under the instance label,
   and install the older version. `tls/` stays, and the server makes
-  the sandboxes and providers again.
+  the sandboxes and providers again. The same steps, the install aside,
+  free a sandbox left `deleting` for good, its gateway stopped in the
+  middle of the delete: it keeps a seat under the cap until then.
 - **macOS needs Apple silicon and Docker Desktop running.** OpenShell
   0.1.12 publishes no Intel macOS gateway. The script fails at once when
   `docker info` does not answer. Repositories need Docker Desktop on
