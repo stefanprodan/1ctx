@@ -80,12 +80,14 @@ gateway add`.
 - **An upgrade keeps the directory.** The binaries and the driver's two
   images are fetched before the gateway stops; the server then sweeps
   the old sandboxes. The new version migrates `state/`, so an older
-  gateway refuses it: to go back, stop the gateway, move `state/`
-  away, remove the containers and volumes under the instance label,
-  and install the older version. `tls/` stays, and the server makes
-  the sandboxes and providers again. The same steps, the install aside,
-  free a sandbox left `deleting` for good, its gateway stopped in the
-  middle of the delete: it keeps a seat under the cap until then.
+  gateway refuses it: to go back, stop the gateway, move `state/` away
+  and make an empty one, remove the containers and volumes under the
+  instance label, and install the older version. `tls/` stays, and the
+  server makes the sandboxes and providers again. The same steps, the
+  install aside, free a sandbox left `deleting` for good, its gateway
+  stopped in the middle of the delete: it keeps a seat under the cap
+  until then. A running server sees the seat free within about 5
+  minutes, a restarted one at once.
 - **macOS needs Apple silicon and Docker Desktop running.** OpenShell
   0.1.12 publishes no Intel macOS gateway. The script fails at once when
   `docker info` does not answer. Repositories need Docker Desktop on
