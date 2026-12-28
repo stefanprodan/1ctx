@@ -149,6 +149,12 @@
         "images": true,
         "price": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 }
       },
+      "claude-opus-5-6": {
+        "window": 1000000,
+        "tools": true,
+        "images": true,
+        "price": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 }
+      },
       "claude-sonnet-4-6": {
         "window": 1000000,
         "tools": true,
@@ -172,6 +178,17 @@
         }
       },
       "claude-sonnet-5-5": {
+        "window": 1000000,
+        "tools": true,
+        "images": true,
+        "price": {
+          "input": 2,
+          "output": 10,
+          "cacheRead": 0.1,
+          "cacheWrite": 2.5
+        }
+      },
+      "claude-sonnet-5-6": {
         "window": 1000000,
         "tools": true,
         "images": true,
@@ -333,6 +350,12 @@
           "cacheWrite": 10
         }
       },
+      "claude-opus-5-6": {
+        "window": 1000000,
+        "tools": true,
+        "images": true,
+        "price": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 }
+      },
       "claude-sonnet-4-6": {
         "window": 1000000,
         "tools": true,
@@ -356,6 +379,17 @@
         }
       },
       "claude-sonnet-5-5": {
+        "window": 1000000,
+        "tools": true,
+        "images": true,
+        "price": {
+          "input": 2,
+          "output": 10,
+          "cacheRead": 0.1,
+          "cacheWrite": 2.5
+        }
+      },
+      "claude-sonnet-5-6": {
         "window": 1000000,
         "tools": true,
         "images": true,
@@ -1245,7 +1279,7 @@
         "window": 1048576,
         "tools": true,
         "images": true,
-        "price": { "input": 1.5, "output": 9, "cacheRead": 0.15 }
+        "price": { "input": 1.5, "output": 7.5, "cacheRead": 0.15 }
       },
       "gemini-3.5-flash-lite": {
         "window": 1048576,
@@ -1439,6 +1473,7 @@
         "images": true,
         "canonical": "kimi-k3.1-pro"
       },
+      "kimi-k3.2-flash": { "window": 1048576, "tools": true, "images": true },
       "longcat-2.0": { "window": 1000000, "tools": true, "images": false },
       "longcat-2.5": { "window": 1000000, "tools": true, "images": true },
       "longcat-2.5-free": {
@@ -1503,12 +1538,14 @@
         "images": true,
         "canonical": "step-5-preview"
       },
+      "subq-savant-1.4": { "window": 4194304, "tools": true, "images": true },
       "subq-savant-1.4-free": {
         "window": 4194304,
         "tools": true,
         "images": true,
         "canonical": "subq-savant-1.4"
-      }
+      },
+      "subq-savant-1.5": { "window": 4194304, "tools": true, "images": true }
     }
   }
 }
